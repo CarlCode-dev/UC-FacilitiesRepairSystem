@@ -356,11 +356,15 @@ def get_request_by_id(query_str):
             l.location_id,
             l.room,
             l.building,
+            f.floor_id,
             f.floor_name,
             u.user_id,
             u.first_name,
             u.last_name,
             u.school_id_no,
+            u.email,
+            u.contact_no,
+            u.department_id,
             d.department_name,
             a.assignment_id,
             a.staff_id,
@@ -395,6 +399,141 @@ def get_request_by_id(query_str):
     conn.close()
     return res
 
+def get_requests_by_query(query_str):
+    """Returns matching tickets: one by request_id, or all tickets for a school ID."""
+    conn = get_connection()
+    cur = conn.cursor()
+    clean_id = query_str.replace("REQ-", "").replace("req-", "").strip()
+
+    base_query = """
+        SELECT 
+            r.request_id,
+            CONVERT(VARCHAR(16), r.request_date, 120) AS request_date,
+            r.description_label,
+            r.description,
+            r.priority,
+            r.occurrence,
+            r.image_url,
+            s.status_id,
+            s.status_name,
+            c.category_id,
+            c.category_name,
+            l.location_id,
+            l.room,
+            l.building,
+            f.floor_id,
+            f.floor_name,
+            u.user_id,
+            u.first_name,
+            u.last_name,
+            u.school_id_no,
+            u.email,
+            u.contact_no,
+            u.department_id,
+            d.department_name,
+            a.assignment_id,
+            a.staff_id,
+            CONCAT(staff.first_name, ' ', staff.last_name) AS staff_name,
+            CONVERT(VARCHAR(16), a.date_assigned, 120) AS date_assigned,
+            CONVERT(VARCHAR(16), a.date_started, 120) AS date_started,
+            CONVERT(VARCHAR(16), a.date_completed, 120) AS date_completed,
+            a.remarks
+        FROM REQUEST r
+        JOIN CATEGORIES c ON r.category_id = c.category_id
+        JOIN LOCATION l ON r.location_id = l.location_id
+        JOIN FLOOR f ON l.floor_id = f.floor_id
+        JOIN STATUS s ON r.status_id = s.status_id
+        LEFT JOIN USERS u ON r.user_id = u.user_id
+        LEFT JOIN DEPARTMENT d ON u.department_id = d.department_id
+        LEFT JOIN ASSIGNMENT a ON r.request_id = a.request_id
+        LEFT JOIN USERS staff ON a.staff_id = staff.user_id
+    """
+
+    try:
+        if clean_id.isdigit():
+            cur.execute(base_query + " WHERE r.request_id = ?", (int(clean_id),))
+            rows = cur.fetchall()
+            if rows:
+                return rows_to_dicts(cur, rows)
+
+        cur.execute(base_query + " WHERE u.school_id_no = ? ORDER BY r.request_id DESC", (query_str.strip(),))
+        return rows_to_dicts(cur, cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+def update_pending_request(request_id, reporter_info, request_info):
+    """
+    Updates a requester's ticket only while STATUS is Pending.
+    Returns (updated_row, error_message).
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            SELECT r.user_id, s.status_name
+            FROM REQUEST r
+            JOIN STATUS s ON r.status_id = s.status_id
+            WHERE r.request_id = ?
+            """,
+            (request_id,)
+        )
+        status_row = cur.fetchone()
+        if not status_row:
+            return None, "Ticket not found."
+
+        user_id, status_name = status_row
+        if status_name != "Pending":
+            return None, "This ticket can no longer be edited. Editing is only allowed while status is Pending."
+
+        cur.execute(
+            """
+            UPDATE REQUEST
+            SET category_id = ?, location_id = ?, description_label = ?, description = ?, priority = ?, image_url = ?
+            WHERE request_id = ?
+              AND status_id = (SELECT status_id FROM STATUS WHERE status_name = 'Pending')
+            """,
+            (
+                int(request_info.get("category_id")),
+                int(request_info.get("location_id")),
+                request_info.get("description_label"),
+                request_info.get("description"),
+                request_info.get("priority", "Medium"),
+                request_info.get("image_url"),
+                request_id,
+            )
+        )
+        if cur.rowcount == 0:
+            conn.rollback()
+            return None, "This ticket can no longer be edited. Editing is only allowed while status is Pending."
+
+        if user_id and reporter_info:
+            cur.execute(
+                """
+                UPDATE USERS
+                SET first_name = ?, last_name = ?, email = ?, contact_no = ?, department_id = ?
+                WHERE user_id = ?
+                """,
+                (
+                    reporter_info.get("first_name", "").strip(),
+                    reporter_info.get("last_name", "").strip(),
+                    reporter_info.get("email", "").strip(),
+                    reporter_info.get("contact_no", "").strip(),
+                    int(reporter_info.get("department_id", 1)),
+                    int(user_id),
+                )
+            )
+
+        conn.commit()
+        return get_request_by_id(str(request_id)), None
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        cur.close()
+        conn.close()
+
 def create_request(reporter_info, request_info):
     """
     Inserts reporter into USERS (if not yet registered)
@@ -410,7 +549,7 @@ def create_request(reporter_info, request_info):
         contact_no = reporter_info.get("contact_no", "").strip()
         department_id = int(reporter_info.get("department_id", 1))
 
-        # Check existing user
+        # Reuse an existing reporter by school ID or email (email is UNIQUE in USERS)
         user_id = None
         if school_id_no:
             cur.execute("SELECT user_id FROM USERS WHERE school_id_no = ?", (school_id_no,))
@@ -418,8 +557,36 @@ def create_request(reporter_info, request_info):
             if user_row:
                 user_id = user_row[0]
 
-        if not user_id:
-            # Create user
+        if not user_id and email:
+            cur.execute("SELECT user_id FROM USERS WHERE LOWER(email) = LOWER(?)", (email,))
+            user_row = cur.fetchone()
+            if user_row:
+                user_id = user_row[0]
+
+        if user_id:
+            cur.execute(
+                """
+                UPDATE USERS
+                SET first_name = ?, last_name = ?, contact_no = ?, department_id = ?,
+                    school_id_no = CASE WHEN ? <> '' THEN ? ELSE school_id_no END,
+                    email = CASE WHEN ? <> '' THEN ? ELSE email END
+                WHERE user_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM USERS
+                      WHERE user_id <> ?
+                        AND ? <> ''
+                        AND LOWER(email) = LOWER(?)
+                  )
+                """,
+                (
+                    first_name, last_name, contact_no, department_id,
+                    school_id_no, school_id_no,
+                    email, email,
+                    user_id,
+                    user_id, email, email,
+                )
+            )
+        else:
             cur.execute(
                 """
                 INSERT INTO USERS (first_name, last_name, school_id_no, email, password_hash, contact_no, department_id, role_id)
@@ -450,6 +617,14 @@ def create_request(reporter_info, request_info):
         new_request_id = cur.fetchone()[0]
         conn.commit()
         return new_request_id
+    except pyodbc.IntegrityError as e:
+        conn.rollback()
+        err = str(e)
+        if "UQ__USERS" in err or "duplicate key" in err.lower():
+            raise ValueError(
+                "This School ID or email is already on file. Submit using the same School ID and email as your previous request."
+            ) from e
+        raise e
     except Exception as e:
         conn.rollback()
         raise e

@@ -71,6 +71,9 @@
             </form>
         </div>
 
+        <!-- Matching tickets when tracking by School ID -->
+        <div id="tracking-ticket-list" class="hidden mt-6 pt-6 border-t border-slate-200 space-y-2"></div>
+
         <!-- Tracking Result Display (Hidden by default) -->
         <div id="tracking-result" class="hidden mt-6 pt-6 border-t border-slate-200">
             <div class="bg-slate-50 rounded-xl p-5 border border-slate-200">
@@ -82,8 +85,8 @@
                         </div>
                         <p class="text-xs text-slate-500 mt-1" id="res-location-time">Main Building • Room 205 | Submitted: Oct 18, 2026</p>
                     </div>
-                    <div class="flex items-center gap-2" id="res-status-container">
-                        <!-- Dynamic Status Badge -->
+                    <div class="flex items-center flex-wrap gap-2" id="res-status-container">
+                        <!-- Dynamic Status Badge + Edit Request (Pending only) -->
                     </div>
                 </div>
 
@@ -175,13 +178,21 @@
                             <i class="fa-solid fa-pen-to-square"></i>
                         </div>
                         <div>
-                            <h2 class="text-xl font-bold text-slate-900">Repair Request Form</h2>
-                            <p class="text-xs text-slate-500">Submit an issue report directly to UC Main Physical Plant & Facilities Office</p>
+                            <h2 class="text-xl font-bold text-slate-900" id="form-title">Repair Request Form</h2>
+                            <p class="text-xs text-slate-500" id="form-subtitle">Submit an issue report directly to UC Main Physical Plant & Facilities Office</p>
                         </div>
+                    </div>
+                    <div id="edit-mode-banner" class="hidden mt-4 flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold px-3.5 py-2.5 rounded-xl">
+                        <span class="flex items-center gap-2">
+                            <i class="fa-solid fa-pen"></i>
+                            <span id="edit-mode-banner-text">Editing a Pending ticket</span>
+                        </span>
+                        <button type="button" onclick="cancelEditMode()" class="text-amber-800 hover:text-rose-700 font-bold">Cancel edit</button>
                     </div>
                 </div>
 
                 <form id="repair-request-form" onsubmit="submitRepairRequest(event)" class="space-y-6">
+                    <input type="hidden" id="editing-request-id" name="request_id" value="">
                     
                     <!-- Section: Reporter Details (USERS / DEPARTMENT) -->
                     <div>
@@ -248,7 +259,7 @@
                                            class="w-full pl-3.5 pr-14 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 focus:border-ucblue-600 outline-none font-semibold">
                                     <span class="absolute right-3 top-2 text-xs text-slate-400 font-bold pointer-events-none">Room #</span>
                                 </div>
-                                <p class="text-[11px] text-slate-400 mt-1">Enter classroom or laboratory number (1 - 800)</p>
+                                <p class="text-[11px] text-slate-400 mt-1">Enter classroom (1 - 800)</p>
                             </div>
                         </div>
                     </div>
@@ -326,14 +337,19 @@
 
                     <!-- Submit Button -->
                     <div class="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-                        <div class="text-xs text-slate-500 flex items-center gap-1.5">
+                        <div class="text-xs text-slate-500 flex items-center gap-1.5" id="form-footer-note">
                             <i class="fa-solid fa-shield-halved text-emerald-600"></i>
                             Your report will be automatically logged to FixFlowDB
                         </div>
-                        <button type="submit" id="submit-btn" class="w-full sm:w-auto bg-ucblue-900 hover:bg-ucblue-800 text-white font-bold text-sm px-8 py-3 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 active:scale-95">
-                            <i class="fa-solid fa-paper-plane text-ucgold-400"></i>
-                            <span>Submit Repair Request</span>
-                        </button>
+                        <div class="flex w-full sm:w-auto items-center gap-2">
+                            <button type="button" id="cancel-edit-btn" onclick="cancelEditMode()" class="hidden w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm px-5 py-3 rounded-xl transition-all">
+                                Cancel
+                            </button>
+                            <button type="submit" id="submit-btn" class="w-full sm:w-auto bg-ucblue-900 hover:bg-ucblue-800 text-white font-bold text-sm px-8 py-3 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 active:scale-95">
+                                <i class="fa-solid fa-paper-plane text-ucgold-400"></i>
+                                <span id="submit-btn-label">Submit Repair Request</span>
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -447,6 +463,22 @@
 <script>
     // Photo Attachment Handlers
     let selectedImageData = null;
+    let removeExistingImage = false;
+    let trackedRequests = [];
+    let currentTrackedRequest = null;
+
+    const LOCKED_STATUSES = ['Assigned', 'In Progress', 'Completed', 'Cancelled'];
+    const STATUS_BADGE = {
+        'Pending': 'bg-amber-100 text-amber-800 border-amber-300',
+        'Assigned': 'bg-blue-100 text-ucblue-800 border-blue-300',
+        'In Progress': 'bg-purple-100 text-purple-800 border-purple-300',
+        'Completed': 'bg-emerald-100 text-emerald-800 border-emerald-300',
+        'Cancelled': 'bg-rose-100 text-rose-800 border-rose-300'
+    };
+
+    function canEditTicket(req) {
+        return req && req.status_name === 'Pending';
+    }
 
     function handlePhotoSelect(e) {
         const file = e.target.files[0];
@@ -460,6 +492,7 @@
         const reader = new FileReader();
         reader.onload = function(evt) {
             selectedImageData = evt.target.result;
+            removeExistingImage = false;
             document.getElementById('photo-preview-img').src = selectedImageData;
             document.getElementById('photo-file-name').innerText = file.name;
             document.getElementById('photo-preview-box').classList.remove('hidden');
@@ -470,9 +503,100 @@
 
     function removeSelectedPhoto() {
         selectedImageData = null;
+        removeExistingImage = true;
         document.getElementById('issue-photo-input').value = '';
         document.getElementById('photo-preview-img').src = '';
         document.getElementById('photo-preview-box').classList.add('hidden');
+    }
+
+    function setEditMode(isEditing, requestId) {
+        const formTitle = document.getElementById('form-title');
+        const formSubtitle = document.getElementById('form-subtitle');
+        const banner = document.getElementById('edit-mode-banner');
+        const bannerText = document.getElementById('edit-mode-banner-text');
+        const cancelBtn = document.getElementById('cancel-edit-btn');
+        const submitLabel = document.getElementById('submit-btn-label');
+        const footerNote = document.getElementById('form-footer-note');
+        const editingId = document.getElementById('editing-request-id');
+        const submitIcon = document.querySelector('#submit-btn i');
+
+        if (isEditing) {
+            editingId.value = requestId;
+            formTitle.innerText = 'Edit Repair Request';
+            formSubtitle.innerText = 'Update this ticket while it is still Pending. Changes are locked after admin assignment.';
+            banner.classList.remove('hidden');
+            bannerText.innerText = `Editing REQ-${requestId} (Pending only)`;
+            cancelBtn.classList.remove('hidden');
+            submitLabel.innerText = 'Save Changes';
+            if (submitIcon) submitIcon.className = 'fa-solid fa-floppy-disk text-ucgold-400';
+            footerNote.innerHTML = `<i class="fa-solid fa-lock-open text-amber-600"></i> Editable only while status is Pending`;
+        } else {
+            editingId.value = '';
+            formTitle.innerText = 'Repair Request Form';
+            formSubtitle.innerText = 'Submit an issue report directly to UC Main Physical Plant & Facilities Office';
+            banner.classList.add('hidden');
+            cancelBtn.classList.add('hidden');
+            submitLabel.innerText = 'Submit Repair Request';
+            if (submitIcon) submitIcon.className = 'fa-solid fa-paper-plane text-ucgold-400';
+            footerNote.innerHTML = `<i class="fa-solid fa-shield-halved text-emerald-600"></i> Your report will be automatically logged to FixFlowDB`;
+        }
+    }
+
+    function extractRoomNo(room) {
+        const match = String(room || '').match(/\d+/);
+        return match ? match[0] : '';
+    }
+
+    function fillFormFromRequest(req) {
+        const form = document.getElementById('repair-request-form');
+        form.school_id_no.value = req.school_id_no || '';
+        form.first_name.value = req.first_name || '';
+        form.last_name.value = req.last_name || '';
+        form.email.value = req.email || '';
+        form.contact_no.value = req.contact_no || '';
+        if (req.department_id) form.department_id.value = req.department_id;
+        if (req.floor_id) form.floor_id.value = req.floor_id;
+        form.room_no.value = extractRoomNo(req.room);
+        if (req.category_id) form.category_id.value = req.category_id;
+        if (req.priority) form.priority.value = req.priority;
+        form.description_label.value = req.description_label || '';
+        form.description.value = req.description || '';
+
+        selectedImageData = null;
+        removeExistingImage = false;
+        document.getElementById('issue-photo-input').value = '';
+        if (req.image_url) {
+            document.getElementById('photo-preview-img').src = req.image_url;
+            document.getElementById('photo-file-name').innerText = 'Current attached photo';
+            document.getElementById('photo-preview-box').classList.remove('hidden');
+        } else {
+            document.getElementById('photo-preview-img').src = '';
+            document.getElementById('photo-preview-box').classList.add('hidden');
+        }
+    }
+
+    function startEditRequest(requestId) {
+        const req = trackedRequests.find(r => String(r.request_id) === String(requestId)) || currentTrackedRequest;
+        if (!canEditTicket(req)) {
+            showToast('This ticket is locked. Only Pending requests can be edited.', 'error');
+            return;
+        }
+        currentTrackedRequest = req;
+        fillFormFromRequest(req);
+        setEditMode(true, req.request_id);
+        document.getElementById('submit-form').scrollIntoView({ behavior: 'smooth' });
+        showToast(`Editing REQ-${req.request_id}. Save before an admin assigns it.`, 'info');
+    }
+
+    function cancelEditMode() {
+        const form = document.getElementById('repair-request-form');
+        form.reset();
+        selectedImageData = null;
+        removeExistingImage = false;
+        document.getElementById('issue-photo-input').value = '';
+        document.getElementById('photo-preview-img').src = '';
+        document.getElementById('photo-preview-box').classList.add('hidden');
+        setEditMode(false);
     }
 
     // Submit Request via API
@@ -480,19 +604,24 @@
         e.preventDefault();
         const form = document.getElementById('repair-request-form');
         const btn = document.getElementById('submit-btn');
-        const originalContent = btn.innerHTML;
-
+        const editingId = document.getElementById('editing-request-id').value;
         btn.disabled = true;
-        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Submitting...`;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span id="submit-btn-label">${editingId ? 'Saving...' : 'Submitting...'}</span>`;
 
         const formData = new FormData(form);
         const payload = Object.fromEntries(formData.entries());
         if (selectedImageData) {
             payload.image_data = selectedImageData;
         }
+        if (editingId) {
+            payload.request_id = editingId;
+            payload.existing_image_url = (currentTrackedRequest && currentTrackedRequest.image_url) || null;
+            payload.remove_image = removeExistingImage && !selectedImageData;
+        }
 
         try {
-            const res = await fetch('/api/submit-request', {
+            const endpoint = editingId ? '/api/update-request' : '/api/submit-request';
+            const res = await fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -500,12 +629,18 @@
             const data = await res.json();
 
             if (data.success) {
-                // Show modal
-                document.getElementById('modal-tracking-id').innerText = `REQ-${data.request_id}`;
-                openSuccessModal();
-                form.reset();
-                removeSelectedPhoto();
-                showToast(`Request REQ-${data.request_id} created successfully!`, 'success');
+                if (editingId) {
+                    showToast(`REQ-${editingId} updated successfully.`, 'success');
+                    cancelEditMode();
+                    document.getElementById('track-id-input').value = editingId;
+                    handleTrack();
+                } else {
+                    document.getElementById('modal-tracking-id').innerText = `REQ-${data.request_id}`;
+                    openSuccessModal();
+                    form.reset();
+                    removeSelectedPhoto();
+                    showToast(`Request REQ-${data.request_id} created successfully!`, 'success');
+                }
             } else {
                 showToast(data.message || 'Error submitting request', 'error');
             }
@@ -513,7 +648,10 @@
             showToast('Failed to reach server. Please try again.', 'error');
         } finally {
             btn.disabled = false;
-            btn.innerHTML = originalContent;
+            const stillEditing = document.getElementById('editing-request-id').value;
+            btn.innerHTML = stillEditing
+                ? `<i class="fa-solid fa-floppy-disk text-ucgold-400"></i><span id="submit-btn-label">Save Changes</span>`
+                : `<i class="fa-solid fa-paper-plane text-ucgold-400"></i><span id="submit-btn-label">Submit Repair Request</span>`;
         }
     }
 
@@ -528,6 +666,7 @@
             const data = await res.json();
 
             if (data.success) {
+                trackedRequests = data.requests || [data.request];
                 renderTrackingResult(data.request);
                 document.getElementById('tracking-result').classList.remove('hidden');
                 document.getElementById('tracking-result').scrollIntoView({ behavior: 'smooth' });
@@ -539,7 +678,51 @@
         }
     }
 
+    function renderTicketList(requests) {
+        const list = document.getElementById('tracking-ticket-list');
+        if (!requests || requests.length < 2) {
+            list.classList.add('hidden');
+            list.innerHTML = '';
+            return;
+        }
+
+        list.classList.remove('hidden');
+        list.innerHTML = `
+            <p class="text-xs font-bold text-slate-600 mb-2">Your tickets (${requests.length}) — Edit is available only while Pending</p>
+            ${requests.map(req => {
+                const badgeClass = STATUS_BADGE[req.status_name] || 'bg-slate-100 text-slate-800';
+                const selected = currentTrackedRequest && currentTrackedRequest.request_id === req.request_id;
+                const editBtn = canEditTicket(req)
+                    ? `<button type="button" onclick="event.stopPropagation(); startEditRequest(${req.request_id})" class="inline-flex items-center gap-1.5 text-xs font-bold text-ucblue-900 bg-white border border-ucblue-200 hover:bg-blue-50 px-2.5 py-1.5 rounded-lg">
+                           <i class="fa-solid fa-pen"></i> Edit Request
+                       </button>`
+                    : `<span class="text-[10px] font-semibold text-slate-400 flex items-center gap-1"><i class="fa-solid fa-lock"></i> Locked</span>`;
+                return `
+                    <div onclick="selectTrackedTicket(${req.request_id})" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white border ${selected ? 'border-ucblue-400 ring-1 ring-ucblue-200' : 'border-slate-200'} rounded-xl px-3.5 py-2.5 cursor-pointer hover:border-ucblue-300">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-[11px] font-black text-ucblue-900">REQ-${req.request_id}</span>
+                                <span class="text-xs font-semibold text-slate-800">${req.description_label}</span>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeClass}">${req.status_name}</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mt-0.5">${req.building} • ${req.room} • ${req.request_date}</p>
+                        </div>
+                        ${editBtn}
+                    </div>
+                `;
+            }).join('')}
+        `;
+    }
+
+    function selectTrackedTicket(requestId) {
+        const req = trackedRequests.find(r => r.request_id === requestId);
+        if (!req) return;
+        renderTrackingResult(req);
+        renderTicketList(trackedRequests);
+    }
+
     function renderTrackingResult(req) {
+        currentTrackedRequest = req;
         document.getElementById('res-badge-id').innerText = `REQ-${req.request_id}`;
         document.getElementById('res-label').innerText = req.description_label;
         document.getElementById('res-location-time').innerText = `${req.building} • ${req.room} (${req.floor_name}) | Date: ${req.request_date}`;
@@ -548,7 +731,6 @@
         document.getElementById('res-technician').innerText = req.staff_name || 'Not assigned yet';
         document.getElementById('res-remarks').innerText = req.remarks || 'No remarks recorded yet.';
 
-        // Photo proof display
         const photoContainer = document.getElementById('res-photo-container');
         if (req.image_url) {
             document.getElementById('res-photo-img').src = req.image_url;
@@ -558,23 +740,26 @@
             photoContainer.classList.add('hidden');
         }
 
-        // Status Badge
-        const statusMap = {
-            'Pending': 'bg-amber-100 text-amber-800 border-amber-300',
-            'Assigned': 'bg-blue-100 text-ucblue-800 border-blue-300',
-            'In Progress': 'bg-purple-100 text-purple-800 border-purple-300',
-            'Completed': 'bg-emerald-100 text-emerald-800 border-emerald-300',
-            'Cancelled': 'bg-rose-100 text-rose-800 border-rose-300'
-        };
-        const badgeClass = statusMap[req.status_name] || 'bg-slate-100 text-slate-800';
+        const badgeClass = STATUS_BADGE[req.status_name] || 'bg-slate-100 text-slate-800';
+        const editControl = canEditTicket(req)
+            ? `<button type="button" onclick="startEditRequest(${req.request_id})" class="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-ucblue-900 hover:bg-ucblue-800 px-3 py-1.5 rounded-full shadow-sm">
+                   <i class="fa-solid fa-pen"></i> Edit Request
+               </button>`
+            : (LOCKED_STATUSES.includes(req.status_name)
+                ? `<span class="text-[11px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-full inline-flex items-center gap-1.5">
+                       <i class="fa-solid fa-lock text-slate-400"></i> Editing locked
+                   </span>`
+                : '');
+
         document.getElementById('res-status-container').innerHTML = `
             <span class="text-xs font-bold px-3 py-1 rounded-full border ${badgeClass}">
                 <i class="fa-solid fa-circle text-[8px] mr-1"></i> ${req.status_name}
             </span>
+            ${editControl}
         `;
 
-        // Update 4-step progress UI
         updateStepUI(req.status_name, req);
+        renderTicketList(trackedRequests);
     }
 
     function updateStepUI(status, req) {

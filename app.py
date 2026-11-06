@@ -100,42 +100,8 @@ def api_submit_request():
         "department_id": data.get("department_id", 1)
     }
 
-    # Handle optional image attachment
-    image_url = None
-    image_data = data.get("image_data")
-    if image_data and image_data.startswith("data:image/"):
-        import base64
-        import time
-        try:
-            header, encoded = image_data.split(",", 1)
-            ext = "jpg"
-            if "png" in header:
-                ext = "png"
-            elif "webp" in header:
-                ext = "webp"
-            filename = f"issue_{int(time.time())}_{data.get('location_id', 1)}.{ext}"
-            upload_dir = os.path.join(os.path.dirname(__file__), "static", "uploads")
-            os.makedirs(upload_dir, exist_ok=True)
-            filepath = os.path.join(upload_dir, filename)
-            with open(filepath, "wb") as f:
-                f.write(base64.b64decode(encoded))
-            image_url = f"/static/uploads/{filename}"
-        except Exception as img_err:
-            print("[WARN] Image save failed:", img_err)
-
-    # Resolve location from room_no input (1 - 800) and floor_id
-    location_id = data.get("location_id")
-    room_no = data.get("room_no")
-    floor_id = data.get("floor_id")
-
-    if room_no and floor_id:
-        try:
-            location_id = db.get_or_create_location(int(floor_id), str(room_no).strip())
-        except Exception as loc_err:
-            print("[WARN] Error resolving location:", loc_err)
-            location_id = 1
-    elif not location_id:
-        location_id = 1
+    location_id = resolve_location_id(data)
+    image_url = save_issue_image(data.get("image_data"), location_id)
 
     request_info = {
         "location_id": location_id,
@@ -156,23 +122,116 @@ def api_submit_request():
             "request_id": new_request_id,
             "message": "Repair request successfully recorded in FixFlowDB."
         })
+    except ValueError as e:
+        return jsonify({"success": False, "message": str(e)}), 400
     except Exception as e:
         return jsonify({"success": False, "message": f"Database error: {str(e)}"}), 500
+
+def save_issue_image(image_data, location_id):
+    """Saves a base64 data-URL image to static/uploads and returns its public path."""
+    if not image_data or not str(image_data).startswith("data:image/"):
+        return None
+
+    import base64
+    import time
+    try:
+        header, encoded = image_data.split(",", 1)
+        ext = "jpg"
+        if "png" in header:
+            ext = "png"
+        elif "webp" in header:
+            ext = "webp"
+        filename = f"issue_{int(time.time())}_{location_id or 1}.{ext}"
+        upload_dir = os.path.join(os.path.dirname(__file__), "static", "uploads")
+        os.makedirs(upload_dir, exist_ok=True)
+        filepath = os.path.join(upload_dir, filename)
+        with open(filepath, "wb") as f:
+            f.write(base64.b64decode(encoded))
+        return f"/static/uploads/{filename}"
+    except Exception as img_err:
+        print("[WARN] Image save failed:", img_err)
+        return None
+
+
+def resolve_location_id(data):
+    location_id = data.get("location_id")
+    room_no = data.get("room_no")
+    floor_id = data.get("floor_id")
+
+    if room_no and floor_id:
+        try:
+            return db.get_or_create_location(int(floor_id), str(room_no).strip())
+        except Exception as loc_err:
+            print("[WARN] Error resolving location:", loc_err)
+            return 1
+    return location_id or 1
+
 
 @app.route('/api/track/<query>', methods=['GET'])
 def api_track_request(query):
     """Queries SQL Server FixFlowDB by request_id (e.g. 1) or school_id_no."""
     try:
-        match_req = db.get_request_by_id(query)
-        if not match_req:
+        matches = db.get_requests_by_query(query)
+        if not matches:
             return jsonify({"success": False, "message": f"No ticket found matching '{query}' in FixFlowDB."}), 404
 
         return jsonify({
             "success": True,
-            "request": match_req
+            "request": matches[0],
+            "requests": matches
         })
     except Exception as e:
         return jsonify({"success": False, "message": f"Query error: {str(e)}"}), 500
+
+@app.route('/api/update-request', methods=['POST'])
+def api_update_request():
+    """Lets a student/faculty edit a ticket only while it is still Pending."""
+    data = request.get_json() or {}
+    try:
+        request_id = int(data.get("request_id"))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "A valid request ID is required."}), 400
+
+    reporter_info = {
+        "first_name": data.get("first_name", "").strip(),
+        "last_name": data.get("last_name", "").strip(),
+        "email": data.get("email", "").strip(),
+        "contact_no": data.get("contact_no", "").strip(),
+        "department_id": data.get("department_id", 1)
+    }
+
+    location_id = resolve_location_id(data)
+    image_url = data.get("existing_image_url")
+    if data.get("remove_image"):
+        image_url = None
+    saved_image = save_issue_image(data.get("image_data"), location_id)
+    if saved_image:
+        image_url = saved_image
+
+    request_info = {
+        "location_id": location_id,
+        "category_id": data.get("category_id"),
+        "description_label": data.get("description_label", "").strip(),
+        "description": data.get("description", "").strip(),
+        "priority": data.get("priority", "Medium"),
+        "image_url": image_url
+    }
+
+    if not request_info["description_label"] or not request_info["description"]:
+        return jsonify({"success": False, "message": "Problem label and detailed description are required."}), 400
+
+    try:
+        updated, error = db.update_pending_request(request_id, reporter_info, request_info)
+        if error:
+            status_code = 404 if error == "Ticket not found." else 403
+            return jsonify({"success": False, "message": error}), status_code
+        return jsonify({
+            "success": True,
+            "request": updated,
+            "message": "Repair request updated successfully."
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": f"Database error: {str(e)}"}), 500
 
 @app.route('/api/assign', methods=['POST'])
 def api_assign_staff():
