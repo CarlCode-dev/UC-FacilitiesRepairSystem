@@ -66,6 +66,7 @@ CREATE TABLE USERS (
     email VARCHAR(100) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     contact_no VARCHAR(15) NULL,
+    employment_type VARCHAR(20) NULL,
     created_at DATETIME DEFAULT GETDATE(),
     department_id INT NOT NULL,
     role_id INT NOT NULL,
@@ -83,7 +84,7 @@ CREATE TABLE REQUEST (
     request_date DATETIME NOT NULL DEFAULT GETDATE(),
     description_label VARCHAR(50) NOT NULL,
     description VARCHAR(255) NOT NULL,
-    priority VARCHAR(10) DEFAULT 'Medium',
+    priority VARCHAR(10) NOT NULL DEFAULT 'Medium',
     image_url VARCHAR(255) NULL,
     CONSTRAINT FK_REQUEST_USERS FOREIGN KEY (user_id) REFERENCES USERS(user_id),
     CONSTRAINT FK_REQUEST_CATEGORIES FOREIGN KEY (category_id) REFERENCES CATEGORIES(category_id),
@@ -128,8 +129,7 @@ INSERT INTO DEPARTMENT (department_name, department_desc) VALUES
 INSERT INTO ROLE (role_name) VALUES
 ('Admin'),
 ('Staff'),
-('Faculty'),
-('Student');
+('Faculty');
 
 -- Categories
 INSERT INTO CATEGORIES (category_name, description) VALUES
@@ -157,7 +157,14 @@ INSERT INTO FLOOR (building, floor_name) VALUES
 ('Main Building', '5th Floor'),
 ('Engineering Building', '1st Floor'),
 ('Engineering Building', '2nd Floor'),
-('Engineering Building', '3rd Floor');
+('Engineering Building', '3rd Floor'),
+('Main Building', '1st Floor'),
+('Main Building', '6th Floor'),
+('Main Building', '7th Floor'),
+('Engineering Building', '4th Floor'),
+('Engineering Building', '5th Floor'),
+('Engineering Building', '6th Floor'),
+('Engineering Building', '7th Floor');
 
 -- Locations
 INSERT INTO LOCATION (building, room, floor_id) VALUES

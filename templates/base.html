@@ -69,7 +69,7 @@
             <div class="flex justify-between h-16">
                 <!-- Brand / Logo -->
                 <div class="flex items-center gap-3">
-                    <a href="{{ url_for('index') }}" class="flex items-center gap-3 group">
+                    <a href="{{ url_for('admin_dashboard') if current_user and current_user.role_name == 'Admin' else (url_for('index') if current_user else url_for('login')) }}" class="flex items-center gap-3 group">
                         <img src="{{ url_for('static', filename='images/uc-logo.png') }}" 
                              alt="University of Cebu Logo" 
                              class="w-11 h-11 object-contain drop-shadow-sm group-hover:scale-105 transition-transform"
@@ -85,33 +85,44 @@
                 </div>
 
                 <!-- Navigation Tabs -->
-                <div class="hidden md:flex items-center space-x-1 lg:space-x-2">
+                <div class="flex items-center space-x-1 lg:space-x-2">
+                    {% if current_user and current_user.role_name == 'Faculty' %}
                     <a href="{{ url_for('index') }}" 
                        class="px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 {% if active_page == 'portal' %}bg-ucblue-50 text-ucblue-900 border border-blue-200{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}">
                         <i class="fa-solid fa-file-circle-plus text-ucblue-700"></i>
-                        <span>Submit & Track</span>
+                        <span class="hidden sm:inline">Submit & Track</span>
                     </a>
-
+                    {% elif current_user and current_user.role_name == 'Admin' %}
                     <a href="{{ url_for('admin_dashboard') }}" 
                        class="px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 {% if active_page == 'admin' %}bg-ucblue-50 text-ucblue-900 border border-blue-200{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}">
                         <i class="fa-solid fa-shield-halved text-ucblue-700"></i>
-                        <span>Admin Dispatch</span>
+                        <span class="hidden sm:inline">Admin Dispatch</span>
                     </a>
-
                     <a href="{{ url_for('staff_dashboard') }}" 
                        class="px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 {% if active_page == 'staff' %}bg-ucblue-50 text-ucblue-900 border border-blue-200{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}">
                         <i class="fa-solid fa-helmet-safety text-ucblue-700"></i>
-                        <span>Staff Work Orders</span>
+                        <span class="hidden sm:inline">Staff Work Orders</span>
                     </a>
+                    {% endif %}
                 </div>
 
-                <!-- Action Button -->
                 <div class="flex items-center gap-2">
+                    {% if current_user and current_user.role_name == 'Faculty' %}
                     <a href="{{ url_for('index') }}#submit-form" 
                        class="inline-flex items-center gap-2 bg-ucblue-900 hover:bg-ucblue-800 text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-lg shadow-sm hover:shadow transition-all">
                         <i class="fa-solid fa-plus text-ucgold-400"></i>
                         <span class="hidden sm:inline">New Repair</span> Request
                     </a>
+                    {% endif %}
+                    {% if current_user %}
+                    <a href="{{ url_for('logout') }}" class="text-xs font-bold text-slate-600 hover:text-rose-700 px-3 py-2 rounded-lg hover:bg-slate-100">
+                        Log out
+                    </a>
+                    {% elif request.endpoint != 'login' %}
+                    <a href="{{ url_for('login') }}" class="inline-flex items-center gap-2 bg-ucblue-900 hover:bg-ucblue-800 text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-lg">
+                        Log in
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </div>

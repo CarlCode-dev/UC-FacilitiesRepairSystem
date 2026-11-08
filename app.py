@@ -4,11 +4,36 @@ Database: FixFlowDB on Microsoft SQL Server (SSMS 22)
 Theme: University of Cebu Royal Blue & Clean White
 """
 
-from flask import Flask, render_template, request, jsonify, send_from_directory
+from functools import wraps
+from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect, url_for
 import os
 import db
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("FIXFLOW_SECRET", "uc-main-fixflow-dev-key")
+
+@app.context_processor
+def inject_current_user():
+    return {"current_user": session.get("user")}
+
+def login_required(role_name):
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            user = session.get("user")
+            if not user:
+                if request.path.startswith("/api/"):
+                    return jsonify({"success": False, "message": "Please log in."}), 401
+                return redirect(url_for("login"))
+            if user.get("role_name") != role_name:
+                if request.path.startswith("/api/"):
+                    return jsonify({"success": False, "message": "You do not have access to this action."}), 403
+                if user.get("role_name") == "Admin":
+                    return redirect(url_for("admin_dashboard"))
+                return redirect(url_for("index"))
+            return view(*args, **kwargs)
+        return wrapper
+    return decorator
 
 # Ensure seed data is present in SSMS on startup
 try:
@@ -25,19 +50,70 @@ def serve_root_logo():
 # FLASK WEB ROUTES
 # ==============================================================================
 
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        user = db.authenticate_user(request.form.get('email', ''), request.form.get('password', ''))
+        if not user:
+            return render_template('login.html', error='Email or password is incorrect, or this account cannot log in.')
+        session['user'] = user
+        if user['role_name'] == 'Admin':
+            return redirect(url_for('admin_dashboard'))
+        return redirect(url_for('index'))
+    if session.get('user'):
+        role = session['user'].get('role_name')
+        return redirect(url_for('admin_dashboard' if role == 'Admin' else 'index'))
+    return render_template('login.html')
+
+@app.route('/register/<role_name>', methods=['GET', 'POST'])
+def register(role_name):
+    role_name = role_name.capitalize()
+    if role_name not in ('Faculty', 'Admin'):
+        return redirect(url_for('login'))
+    error = None
+    if request.method == 'POST':
+        account = {
+            "role_name": role_name,
+            "first_name": request.form.get("first_name", ""),
+            "last_name": request.form.get("last_name", ""),
+            "school_id_no": request.form.get("school_id_no", ""),
+            "email": request.form.get("email", ""),
+            "password": request.form.get("password", ""),
+            "contact_no": request.form.get("contact_no", ""),
+            "department_id": request.form.get("department_id", 1),
+            "employment_type": request.form.get("employment_type") if role_name == "Faculty" else None,
+        }
+        try:
+            user, error = db.create_account(account)
+        except Exception as e:
+            user, error = None, f"Could not create the account: {e}"
+        if user:
+            session['user'] = user
+            return redirect(url_for('admin_dashboard' if role_name == 'Admin' else 'index'))
+    return render_template('register.html', role_name=role_name, departments=db.get_departments(), error=error)
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
 @app.route('/')
+@login_required('Faculty')
 def index():
     """Campus User Portal - Submit Repair Request & Track Status"""
     requests_list = db.get_all_requests()
     pending_count = sum(1 for r in requests_list if r["status_name"] == "Pending")
     completed_count = sum(1 for r in requests_list if r["status_name"] == "Completed")
+    floors = db.get_floors()
+    buildings = sorted({f["building"] for f in floors})
 
     return render_template(
         'index.html',
         active_page='portal',
         departments=db.get_departments(),
         categories=db.get_categories(),
-        floors=db.get_floors(),
+        floors=floors,
+        buildings=buildings,
         locations=db.get_locations(),
         requests=requests_list,
         pending_count=pending_count,
@@ -45,6 +121,7 @@ def index():
     )
 
 @app.route('/admin')
+@login_required('Admin')
 def admin_dashboard():
     """Facilities Admin & Dispatch Dashboard"""
     requests_list = db.get_all_requests()
@@ -66,6 +143,7 @@ def admin_dashboard():
     )
 
 @app.route('/staff-dashboard')
+@login_required('Admin')
 def staff_dashboard():
     """Technician / Maintenance Staff View"""
     staff_users = db.get_staff_users()
@@ -87,9 +165,11 @@ def staff_dashboard():
 # ==============================================================================
 
 @app.route('/api/submit-request', methods=['POST'])
+@login_required('Faculty')
 def api_submit_request():
     """Submits a new repair request directly into SQL Server FixFlowDB."""
     data = request.get_json() or {}
+    logged_in = session.get("user") or {}
 
     reporter_info = {
         "first_name": data.get("first_name", "").strip(),
@@ -97,7 +177,9 @@ def api_submit_request():
         "school_id_no": data.get("school_id_no", "").strip(),
         "email": data.get("email", "").strip(),
         "contact_no": data.get("contact_no", "").strip(),
-        "department_id": data.get("department_id", 1)
+        "department_id": data.get("department_id", 1),
+        "employment_type": data.get("employment_type", "").strip(),
+        "user_id": logged_in.get("user_id")
     }
 
     location_id = resolve_location_id(data)
@@ -155,8 +237,10 @@ def save_issue_image(image_data, location_id):
 
 def resolve_location_id(data):
     location_id = data.get("location_id")
-    room_no = data.get("room_no")
+    room_no = data.get("room") or data.get("room_no")
     floor_id = data.get("floor_id")
+    if not floor_id and data.get("building") and data.get("floor_name"):
+        floor_id = db.get_floor_id(data.get("building"), data.get("floor_name"))
 
     if room_no and floor_id:
         try:
@@ -168,6 +252,7 @@ def resolve_location_id(data):
 
 
 @app.route('/api/track/<query>', methods=['GET'])
+@login_required('Faculty')
 def api_track_request(query):
     """Queries SQL Server FixFlowDB by request_id (e.g. 1) or school_id_no."""
     try:
@@ -184,6 +269,7 @@ def api_track_request(query):
         return jsonify({"success": False, "message": f"Query error: {str(e)}"}), 500
 
 @app.route('/api/update-request', methods=['POST'])
+@login_required('Faculty')
 def api_update_request():
     """Lets a student/faculty edit a ticket only while it is still Pending."""
     data = request.get_json() or {}
@@ -197,7 +283,8 @@ def api_update_request():
         "last_name": data.get("last_name", "").strip(),
         "email": data.get("email", "").strip(),
         "contact_no": data.get("contact_no", "").strip(),
-        "department_id": data.get("department_id", 1)
+        "department_id": data.get("department_id", 1),
+        "employment_type": data.get("employment_type", "").strip()
     }
 
     location_id = resolve_location_id(data)
@@ -234,6 +321,7 @@ def api_update_request():
         return jsonify({"success": False, "message": f"Database error: {str(e)}"}), 500
 
 @app.route('/api/assign', methods=['POST'])
+@login_required('Admin')
 def api_assign_staff():
     """Updates ASSIGNMENT table and sets REQUEST status to 'Assigned' in SQL Server."""
     data = request.get_json() or {}
@@ -248,6 +336,7 @@ def api_assign_staff():
         return jsonify({"success": False, "message": f"Assignment error: {str(e)}"}), 500
 
 @app.route('/api/update-job-status', methods=['POST'])
+@login_required('Admin')
 def api_update_job_status():
     """Updates work order progress in SQL Server FixFlowDB."""
     data = request.get_json() or {}

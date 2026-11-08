@@ -3,6 +3,9 @@ Database Service Layer for FixFlowDB (SSMS 22 / SQL Server)
 Project: Repair Request and Tracking System for UC Main Facilities
 """
 
+import hashlib
+import secrets
+
 import pyodbc
 from datetime import datetime
 
@@ -40,6 +43,75 @@ def rows_to_dicts(cursor, rows):
     columns = [column[0] for column in cursor.description]
     return [dict(zip(columns, row)) for row in rows]
 
+def hash_password(password):
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120000).hex()
+    return f"{salt}${digest}"
+
+def verify_password(password, stored):
+    if not stored or "$" not in str(stored):
+        return False
+    salt, digest = str(stored).split("$", 1)
+    check = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120000).hex()
+    return secrets.compare_digest(check, digest)
+
+def apply_schema_updates(cur):
+    """Bring an existing FixFlowDB in line with the current schema."""
+    cur.execute("SELECT COL_LENGTH('USERS', 'employment_type')")
+    if cur.fetchone()[0] is None:
+        cur.execute("ALTER TABLE USERS ADD employment_type VARCHAR(20) NULL")
+
+    cur.execute("""
+        SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_NAME = 'REQUEST' AND COLUMN_NAME = 'priority'
+    """)
+    priority_col = cur.fetchone()
+    if priority_col and priority_col[0] == "YES":
+        cur.execute("UPDATE REQUEST SET priority = 'Medium' WHERE priority IS NULL OR LTRIM(RTRIM(priority)) = ''")
+        cur.execute("ALTER TABLE REQUEST ALTER COLUMN priority VARCHAR(10) NOT NULL")
+
+    cur.execute("SELECT role_id FROM ROLE WHERE role_name = 'Faculty'")
+    faculty = cur.fetchone()
+    cur.execute("SELECT role_id FROM ROLE WHERE role_name = 'Student'")
+    student = cur.fetchone()
+    if student and faculty:
+        cur.execute("UPDATE USERS SET role_id = ? WHERE role_id = ?", (faculty[0], student[0]))
+        cur.execute("DELETE FROM ROLE WHERE role_id = ?", (student[0],))
+
+    demo_passwords = {
+        "rsantos@uc.edu.ph": "Admin123",
+        "amercado@uc.edu.ph": "Faculty123",
+    }
+    for email, password in demo_passwords.items():
+        cur.execute("SELECT password_hash FROM USERS WHERE email = ?", (email,))
+        row = cur.fetchone()
+        if row and "$" not in str(row[0]):
+            cur.execute("UPDATE USERS SET password_hash = ? WHERE email = ?", (hash_password(password), email))
+
+    floor_names = (
+        "Ground Floor", "1st Floor", "2nd Floor", "3rd Floor",
+        "4th Floor", "5th Floor", "6th Floor", "7th Floor",
+    )
+    cur.execute("SELECT DISTINCT building FROM FLOOR")
+    for (building,) in cur.fetchall():
+        for floor_name in floor_names:
+            cur.execute(
+                "SELECT 1 FROM FLOOR WHERE building = ? AND floor_name = ?",
+                (building, floor_name)
+            )
+            if not cur.fetchone():
+                cur.execute(
+                    "INSERT INTO FLOOR (building, floor_name) VALUES (?, ?)",
+                    (building, floor_name)
+                )
+
+def get_role_id(cur, role_name):
+    cur.execute("SELECT role_id FROM ROLE WHERE role_name = ?", (role_name,))
+    row = cur.fetchone()
+    if not row:
+        raise ValueError(f"Role '{role_name}' is not configured.")
+    return row[0]
+
 # ==============================================================================
 # SEED INITIAL DATA IF TABLES ARE EMPTY
 # ==============================================================================
@@ -74,7 +146,7 @@ def init_db_seed():
         cur.execute("SELECT COUNT(*) FROM ROLE")
         if cur.fetchone()[0] == 0:
             print("[SEED] Seeding ROLE table...")
-            roles = [("Admin",), ("Staff",), ("Faculty",), ("Student",)]
+            roles = [("Admin",), ("Staff",), ("Faculty",)]
             cur.executemany("INSERT INTO ROLE (role_name) VALUES (?)", roles)
 
         # Check if CATEGORIES is empty
@@ -116,6 +188,14 @@ def init_db_seed():
                 ("Main Building", "5th Floor"),
                 ("Engineering Building", "1st Floor"),
                 ("Engineering Building", "2nd Floor"),
+                ("Main Building", "1st Floor"),
+                ("Main Building", "6th Floor"),
+                ("Main Building", "7th Floor"),
+                ("Engineering Building", "3rd Floor"),
+                ("Engineering Building", "4th Floor"),
+                ("Engineering Building", "5th Floor"),
+                ("Engineering Building", "6th Floor"),
+                ("Engineering Building", "7th Floor"),
             ]
             cur.executemany("INSERT INTO FLOOR (building, floor_name) VALUES (?, ?)", floors)
 
@@ -146,7 +226,7 @@ def init_db_seed():
                 ("Engr. Roberto", "Santos", "EMP-0012", "rsantos@uc.edu.ph", "hash_admin", "09171112233", 4, 1), # Admin
                 ("Mark", "Fernandez", "TECH-104", "mfernandez@uc.edu.ph", "hash_staff1", "09185556677", 4, 2), # Electrician Staff
                 ("Danilo", "Gomez", "TECH-109", "dgomez@uc.edu.ph", "hash_staff2", "09198889900", 4, 2), # HVAC Staff
-                ("Althea", "Mercado", "22-0491-102", "amercado@uc.edu.ph", "hash_student", "09204445566", 1, 4), # Student
+                ("Althea", "Mercado", "22-0491-102", "amercado@uc.edu.ph", "hash_faculty", "09204445566", 1, 3), # Faculty
             ]
             cur.executemany(
                 "INSERT INTO USERS (first_name, last_name, school_id_no, email, password_hash, contact_no, department_id, role_id) "
@@ -184,6 +264,7 @@ def init_db_seed():
                 sample_assignments
             )
 
+        apply_schema_updates(cur)
         conn.commit()
         print("[SUCCESS] FixFlowDB initial seed check complete.")
     except Exception as e:
@@ -220,6 +301,20 @@ def get_floors():
     res = rows_to_dicts(cur, cur.fetchall())
     conn.close()
     return res
+
+def get_floor_id(building, floor_name):
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT floor_id FROM FLOOR WHERE building = ? AND floor_name = ?",
+            (building, floor_name)
+        )
+        row = cur.fetchone()
+        return row[0] if row else None
+    finally:
+        cur.close()
+        conn.close()
 
 def get_locations():
     conn = get_connection()
@@ -365,6 +460,7 @@ def get_request_by_id(query_str):
             u.email,
             u.contact_no,
             u.department_id,
+            u.employment_type,
             d.department_name,
             a.assignment_id,
             a.staff_id,
@@ -430,6 +526,7 @@ def get_requests_by_query(query_str):
             u.email,
             u.contact_no,
             u.department_id,
+            u.employment_type,
             d.department_name,
             a.assignment_id,
             a.staff_id,
@@ -512,7 +609,7 @@ def update_pending_request(request_id, reporter_info, request_info):
             cur.execute(
                 """
                 UPDATE USERS
-                SET first_name = ?, last_name = ?, email = ?, contact_no = ?, department_id = ?
+                SET first_name = ?, last_name = ?, email = ?, contact_no = ?, department_id = ?, employment_type = ?
                 WHERE user_id = ?
                 """,
                 (
@@ -521,6 +618,7 @@ def update_pending_request(request_id, reporter_info, request_info):
                     reporter_info.get("email", "").strip(),
                     reporter_info.get("contact_no", "").strip(),
                     int(reporter_info.get("department_id", 1)),
+                    reporter_info.get("employment_type") or None,
                     int(user_id),
                 )
             )
@@ -548,10 +646,14 @@ def create_request(reporter_info, request_info):
         email = reporter_info.get("email", "").strip()
         contact_no = reporter_info.get("contact_no", "").strip()
         department_id = int(reporter_info.get("department_id", 1))
+        employment_type = reporter_info.get("employment_type") or None
+
+        user_id = reporter_info.get("user_id")
+        if user_id:
+            user_id = int(user_id)
 
         # Reuse an existing reporter by school ID or email (email is UNIQUE in USERS)
-        user_id = None
-        if school_id_no:
+        if not user_id and school_id_no:
             cur.execute("SELECT user_id FROM USERS WHERE school_id_no = ?", (school_id_no,))
             user_row = cur.fetchone()
             if user_row:
@@ -567,7 +669,7 @@ def create_request(reporter_info, request_info):
             cur.execute(
                 """
                 UPDATE USERS
-                SET first_name = ?, last_name = ?, contact_no = ?, department_id = ?,
+                SET first_name = ?, last_name = ?, contact_no = ?, department_id = ?, employment_type = ?,
                     school_id_no = CASE WHEN ? <> '' THEN ? ELSE school_id_no END,
                     email = CASE WHEN ? <> '' THEN ? ELSE email END
                 WHERE user_id = ?
@@ -579,7 +681,7 @@ def create_request(reporter_info, request_info):
                   )
                 """,
                 (
-                    first_name, last_name, contact_no, department_id,
+                    first_name, last_name, contact_no, department_id, employment_type,
                     school_id_no, school_id_no,
                     email, email,
                     user_id,
@@ -589,11 +691,11 @@ def create_request(reporter_info, request_info):
         else:
             cur.execute(
                 """
-                INSERT INTO USERS (first_name, last_name, school_id_no, email, password_hash, contact_no, department_id, role_id)
+                INSERT INTO USERS (first_name, last_name, school_id_no, email, password_hash, contact_no, department_id, role_id, employment_type)
                 OUTPUT INSERTED.user_id
-                VALUES (?, ?, ?, ?, 'default_hash', ?, ?, 4)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (first_name, last_name, school_id_no, email, contact_no, department_id)
+                (first_name, last_name, school_id_no, email, hash_password(secrets.token_hex(16)), contact_no, department_id, get_role_id(cur, "Faculty"), employment_type)
             )
             user_id = cur.fetchone()[0]
 
@@ -737,3 +839,89 @@ def get_staff_jobs(staff_id):
     res = rows_to_dicts(cur, cur.fetchall())
     conn.close()
     return res
+
+def _user_session(row):
+    return {
+        "user_id": row["user_id"],
+        "first_name": row["first_name"],
+        "last_name": row["last_name"],
+        "email": row["email"],
+        "school_id_no": row["school_id_no"],
+        "contact_no": row["contact_no"] or "",
+        "department_id": row["department_id"],
+        "employment_type": row["employment_type"] or "",
+        "role_name": row["role_name"],
+    }
+
+def authenticate_user(email, password):
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            SELECT u.user_id, u.first_name, u.last_name, u.school_id_no, u.email, u.password_hash,
+                   u.contact_no, u.department_id, u.employment_type, r.role_name
+            FROM USERS u
+            JOIN ROLE r ON u.role_id = r.role_id
+            WHERE LOWER(u.email) = LOWER(?)
+            """,
+            (email.strip(),)
+        )
+        row = row_to_dict(cur, cur.fetchone())
+        if not row or row["role_name"] not in ("Faculty", "Admin"):
+            return None
+        if not verify_password(password, row["password_hash"]):
+            return None
+        return _user_session(row)
+    finally:
+        cur.close()
+        conn.close()
+
+def create_account(account):
+    """Creates a Faculty or Admin login. Returns the session user or an error string."""
+    role_name = account.get("role_name")
+    if role_name not in ("Faculty", "Admin"):
+        return None, "Choose a Faculty or Admin account."
+
+    email = account.get("email", "").strip()
+    school_id_no = account.get("school_id_no", "").strip()
+    password = account.get("password", "")
+    if not email or not school_id_no or len(password) < 6:
+        return None, "ID Number, email, and a password of at least 6 characters are required."
+
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT user_id FROM USERS WHERE LOWER(email) = LOWER(?) OR school_id_no = ?",
+            (email, school_id_no)
+        )
+        if cur.fetchone():
+            return None, "An account with this email or ID Number already exists. Log in instead."
+
+        cur.execute(
+            """
+            INSERT INTO USERS (first_name, last_name, school_id_no, email, password_hash, contact_no, department_id, role_id, employment_type)
+            OUTPUT INSERTED.user_id
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                account.get("first_name", "").strip(),
+                account.get("last_name", "").strip(),
+                school_id_no,
+                email,
+                hash_password(password),
+                account.get("contact_no", "").strip(),
+                int(account.get("department_id", 1)),
+                get_role_id(cur, role_name),
+                account.get("employment_type") or None,
+            )
+        )
+        conn.commit()
+        return authenticate_user(email, password), None
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        cur.close()
+        conn.close()
