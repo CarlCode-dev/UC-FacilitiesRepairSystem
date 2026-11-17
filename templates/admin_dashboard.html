@@ -16,7 +16,7 @@
                         <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-ucblue-100 text-ucblue-900 uppercase tracking-wider">
                             Management Hub
                         </span>
-                        <span class="text-xs text-slate-400">• FixFlowDB Active</span>
+                        <span class="text-xs text-slate-400">FixFlowDB Active</span>
                     </div>
                     <h1 class="text-2xl font-black text-slate-900 tracking-tight mt-1">Facilities Dispatch & Work Order Administration</h1>
                     <p class="text-xs text-slate-500">Monitor campus repair tickets, delegate technicians, and oversee maintenance operations.</p>
@@ -27,6 +27,22 @@
                     <i class="fa-solid fa-arrows-rotate"></i> Refresh Data
                 </button>
             </div>
+        </div>
+
+        <!-- 4-Panel Navigation Pills -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1 mt-5 pt-3 border-t border-slate-100">
+            <a href="{{ url_for('admin_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-ucblue-900 text-white shadow-sm">
+                <i class="fa-solid fa-shield-halved text-ucgold-400"></i> Admin Dispatch
+            </a>
+            <a href="{{ url_for('staff_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-helmet-safety text-ucblue-700"></i> Staff Work Orders
+            </a>
+            <a href="{{ url_for('data_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-database text-ucblue-700"></i> Data Management
+            </a>
+            <a href="{{ url_for('account_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-users-gear text-ucblue-700"></i> Account Management
+            </a>
         </div>
 
         <!-- 4 KPI Stats Grid -->
@@ -241,7 +257,7 @@
                         <!-- Actions -->
                         <td class="py-3.5 px-4 text-right">
                             <div class="flex items-center justify-end gap-1.5">
-                                <button onclick="openAssignModal('{{ req.request_id }}', '{{ req.description_label }}', '{{ req.room }}', '{{ req.staff_id or \'\'        }}')" 
+                                <button onclick="openAssignModal('{{ req.request_id }}', '{{ req.description_label }}', '{{ req.room }}', '{{ req.staff_id or "" }}')" 
                                         class="bg-ucblue-900 hover:bg-ucblue-800 text-white font-bold text-[11px] px-3 py-1.5 rounded-lg shadow-sm transition-all flex items-center gap-1.5">
                                     <i class="fa-solid fa-user-plus text-[10px]"></i>
                                     <span>{% if req.staff_name %}Reassign{% else %}Assign Staff{% endif %}</span>

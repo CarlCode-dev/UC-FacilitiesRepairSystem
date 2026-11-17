@@ -94,14 +94,24 @@
                     </a>
                     {% elif current_user and current_user.role_name == 'Admin' %}
                     <a href="{{ url_for('admin_dashboard') }}" 
-                       class="px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 {% if active_page == 'admin' %}bg-ucblue-50 text-ucblue-900 border border-blue-200{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}">
+                       class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 {% if active_page == 'admin' %}bg-ucblue-50 text-ucblue-900 border border-blue-200 font-bold{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}" title="Admin Dispatch">
                         <i class="fa-solid fa-shield-halved text-ucblue-700"></i>
-                        <span class="hidden sm:inline">Admin Dispatch</span>
+                        <span class="hidden md:inline">Admin Dispatch</span>
                     </a>
                     <a href="{{ url_for('staff_dashboard') }}" 
-                       class="px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 {% if active_page == 'staff' %}bg-ucblue-50 text-ucblue-900 border border-blue-200{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}">
+                       class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 {% if active_page == 'staff' %}bg-ucblue-50 text-ucblue-900 border border-blue-200 font-bold{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}" title="Staff Work Orders">
                         <i class="fa-solid fa-helmet-safety text-ucblue-700"></i>
-                        <span class="hidden sm:inline">Staff Work Orders</span>
+                        <span class="hidden md:inline">Staff Work Orders</span>
+                    </a>
+                    <a href="{{ url_for('data_management') }}" 
+                       class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 {% if active_page == 'data_management' %}bg-ucblue-50 text-ucblue-900 border border-blue-200 font-bold{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}" title="Data Management">
+                        <i class="fa-solid fa-database text-ucblue-700"></i>
+                        <span class="hidden md:inline">Data Management</span>
+                    </a>
+                    <a href="{{ url_for('account_management') }}" 
+                       class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 {% if active_page == 'account_management' %}bg-ucblue-50 text-ucblue-900 border border-blue-200 font-bold{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}" title="Account Management">
+                        <i class="fa-solid fa-users-gear text-ucblue-700"></i>
+                        <span class="hidden md:inline">Account Management</span>
                     </a>
                     {% endif %}
                 </div>

@@ -16,7 +16,7 @@ app.secret_key = os.environ.get("FIXFLOW_SECRET", "uc-main-fixflow-dev-key")
 def inject_current_user():
     return {"current_user": session.get("user")}
 
-def login_required(role_name):
+def login_required(*allowed_roles):
     def decorator(view):
         @wraps(view)
         def wrapper(*args, **kwargs):
@@ -25,11 +25,14 @@ def login_required(role_name):
                 if request.path.startswith("/api/"):
                     return jsonify({"success": False, "message": "Please log in."}), 401
                 return redirect(url_for("login"))
-            if user.get("role_name") != role_name:
+            if allowed_roles and user.get("role_name") not in allowed_roles:
                 if request.path.startswith("/api/"):
                     return jsonify({"success": False, "message": "You do not have access to this action."}), 403
-                if user.get("role_name") == "Admin":
+                role = user.get("role_name")
+                if role == "Admin":
                     return redirect(url_for("admin_dashboard"))
+                elif role == "Staff":
+                    return redirect(url_for("staff_dashboard"))
                 return redirect(url_for("index"))
             return view(*args, **kwargs)
         return wrapper
@@ -62,35 +65,22 @@ def login():
         return redirect(url_for('index'))
     if session.get('user'):
         role = session['user'].get('role_name')
-        return redirect(url_for('admin_dashboard' if role == 'Admin' else 'index'))
+        if role == 'Admin':
+            return redirect(url_for('admin_dashboard'))
+        return redirect(url_for('index'))
     return render_template('login.html')
 
+@app.route('/register', defaults={'role_name': 'faculty'}, methods=['GET', 'POST'])
 @app.route('/register/<role_name>', methods=['GET', 'POST'])
 def register(role_name):
-    role_name = role_name.capitalize()
-    if role_name not in ('Faculty', 'Admin'):
-        return redirect(url_for('login'))
-    error = None
-    if request.method == 'POST':
-        account = {
-            "role_name": role_name,
-            "first_name": request.form.get("first_name", ""),
-            "last_name": request.form.get("last_name", ""),
-            "school_id_no": request.form.get("school_id_no", ""),
-            "email": request.form.get("email", ""),
-            "password": request.form.get("password", ""),
-            "contact_no": request.form.get("contact_no", ""),
-            "department_id": request.form.get("department_id", 1),
-            "employment_type": request.form.get("employment_type") if role_name == "Faculty" else None,
-        }
-        try:
-            user, error = db.create_account(account)
-        except Exception as e:
-            user, error = None, f"Could not create the account: {e}"
-        if user:
-            session['user'] = user
-            return redirect(url_for('admin_dashboard' if role_name == 'Admin' else 'index'))
-    return render_template('register.html', role_name=role_name, departments=db.get_departments(), error=error)
+    """
+    Public registration is disabled.
+    Accounts are created exclusively by Administrators in Account Management.
+    """
+    user = session.get('user')
+    if user and user.get('role_name') == 'Admin':
+        return redirect(url_for('account_management'))
+    return render_template('login.html', error='Public registration is closed. Accounts are provisioned and managed exclusively by Facilities Administration in Account Management.')
 
 @app.route('/logout')
 def logout():
@@ -98,14 +88,15 @@ def logout():
     return redirect(url_for('login'))
 
 @app.route('/')
-@login_required('Faculty')
+@login_required('Faculty', 'Admin')
 def index():
     """Campus User Portal - Submit Repair Request & Track Status"""
     requests_list = db.get_all_requests()
     pending_count = sum(1 for r in requests_list if r["status_name"] == "Pending")
     completed_count = sum(1 for r in requests_list if r["status_name"] == "Completed")
+    buildings_and_floors = db.get_all_buildings_and_floors()
+    buildings = sorted(buildings_and_floors.keys())
     floors = db.get_floors()
-    buildings = sorted({f["building"] for f in floors})
 
     return render_template(
         'index.html',
@@ -114,6 +105,7 @@ def index():
         categories=db.get_categories(),
         floors=floors,
         buildings=buildings,
+        buildings_and_floors=buildings_and_floors,
         locations=db.get_locations(),
         requests=requests_list,
         pending_count=pending_count,
@@ -145,11 +137,10 @@ def admin_dashboard():
 @app.route('/staff-dashboard')
 @login_required('Admin')
 def staff_dashboard():
-    """Technician / Maintenance Staff View"""
+    """Technician / Maintenance Staff View (Managed by Admin)"""
     staff_users = db.get_staff_users()
     default_staff_id = staff_users[0]["user_id"] if staff_users else 2
     staff_id_param = request.args.get('staff_id', default=default_staff_id, type=int)
-    
     assigned_jobs = db.get_staff_jobs(staff_id_param)
 
     return render_template(
@@ -160,12 +151,53 @@ def staff_dashboard():
         current_staff_id=staff_id_param
     )
 
+@app.route('/admin/data-management')
+@login_required('Admin')
+def data_management():
+    """Facilities Data Management Panel: Buildings, Floors, and Predefined Locations"""
+    buildings_and_floors = db.get_all_buildings_and_floors()
+    buildings = sorted(buildings_and_floors.keys())
+    locations = db.get_locations_with_stats()
+    categories = db.get_categories()
+
+    return render_template(
+        'data_management.html',
+        active_page='data_management',
+        buildings=buildings,
+        buildings_and_floors=buildings_and_floors,
+        locations=locations,
+        categories=categories
+    )
+
+@app.route('/admin/account-management')
+@login_required('Admin')
+def account_management():
+    """Facilities Account Management Panel: User provisioning & credentials administration"""
+    users = db.get_all_users()
+    roles = db.get_roles()
+    departments = db.get_departments()
+
+    faculty_count = sum(1 for u in users if u.get("role_name") == "Faculty")
+    staff_count = sum(1 for u in users if u.get("role_name") == "Staff")
+    admin_count = sum(1 for u in users if u.get("role_name") == "Admin")
+
+    return render_template(
+        'account_management.html',
+        active_page='account_management',
+        users=users,
+        roles=roles,
+        departments=departments,
+        faculty_count=faculty_count,
+        staff_count=staff_count,
+        admin_count=admin_count
+    )
+
 # ==============================================================================
 # REST API ENDPOINTS (CONNECTED DIRECTLY TO SQL SERVER FixFlowDB)
 # ==============================================================================
 
 @app.route('/api/submit-request', methods=['POST'])
-@login_required('Faculty')
+@login_required('Faculty', 'Admin')
 def api_submit_request():
     """Submits a new repair request directly into SQL Server FixFlowDB."""
     data = request.get_json() or {}
@@ -252,7 +284,7 @@ def resolve_location_id(data):
 
 
 @app.route('/api/track/<query>', methods=['GET'])
-@login_required('Faculty')
+@login_required('Faculty', 'Admin')
 def api_track_request(query):
     """Queries SQL Server FixFlowDB by request_id (e.g. 1) or school_id_no."""
     try:
@@ -269,7 +301,7 @@ def api_track_request(query):
         return jsonify({"success": False, "message": f"Query error: {str(e)}"}), 500
 
 @app.route('/api/update-request', methods=['POST'])
-@login_required('Faculty')
+@login_required('Faculty', 'Admin')
 def api_update_request():
     """Lets a student/faculty edit a ticket only while it is still Pending."""
     data = request.get_json() or {}
@@ -319,6 +351,144 @@ def api_update_request():
         })
     except Exception as e:
         return jsonify({"success": False, "message": f"Database error: {str(e)}"}), 500
+
+# ==============================================================================
+# DATA MANAGEMENT API ENDPOINTS
+# ==============================================================================
+
+@app.route('/api/locations-data', methods=['GET'])
+def api_locations_data():
+    """Returns current live buildings, floors, and locations from FixFlowDB."""
+    try:
+        b_and_f = db.get_all_buildings_and_floors()
+        return jsonify({
+            "success": True,
+            "buildings": sorted(b_and_f.keys()),
+            "buildings_and_floors": b_and_f,
+            "locations": db.get_locations()
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/buildings/add', methods=['POST'])
+@login_required('Admin')
+def api_add_building():
+    data = request.get_json() or {}
+    building_name = data.get("building_name", "").strip()
+    floors = data.get("floors", "")
+    if not building_name:
+        return jsonify({"success": False, "message": "Building name is required."}), 400
+    try:
+        ok, msg = db.add_building(building_name, floors)
+        return jsonify({"success": ok, "message": msg})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/floors/add', methods=['POST'])
+@login_required('Admin')
+def api_add_floor():
+    data = request.get_json() or {}
+    building_name = data.get("building_name", "").strip()
+    floor_name = data.get("floor_name", "").strip()
+    if not building_name or not floor_name:
+        return jsonify({"success": False, "message": "Both building and floor name are required."}), 400
+    try:
+        ok, msg = db.add_floor(building_name, floor_name)
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/floors/delete', methods=['POST'])
+@login_required('Admin')
+def api_delete_floor():
+    data = request.get_json() or {}
+    try:
+        floor_id = int(data.get("floor_id"))
+        ok, msg = db.delete_floor(floor_id)
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/locations/add', methods=['POST'])
+@login_required('Admin')
+def api_add_location():
+    data = request.get_json() or {}
+    building = data.get("building", "").strip()
+    floor_id = data.get("floor_id")
+    room = data.get("room", "").strip()
+    if not floor_id or not room:
+        return jsonify({"success": False, "message": "Floor and room name are required."}), 400
+    try:
+        ok, msg = db.add_location_record(building, int(floor_id), room)
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/locations/delete', methods=['POST'])
+@login_required('Admin')
+def api_delete_location():
+    data = request.get_json() or {}
+    try:
+        location_id = int(data.get("location_id"))
+        ok, msg = db.delete_location_record(location_id)
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+# ==============================================================================
+# ACCOUNT MANAGEMENT API ENDPOINTS
+# ==============================================================================
+
+@app.route('/api/admin/users/create', methods=['POST'])
+@login_required('Admin')
+def api_admin_create_user():
+    data = request.get_json() or {}
+    try:
+        new_user, err = db.admin_create_user(data)
+        if err:
+            return jsonify({"success": False, "message": err}), 400
+        return jsonify({
+            "success": True,
+            "message": f"Account for {new_user['first_name']} {new_user['last_name']} created successfully.",
+            "user": new_user
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/users/update', methods=['POST'])
+@login_required('Admin')
+def api_admin_update_user():
+    data = request.get_json() or {}
+    try:
+        user_id = int(data.get("user_id"))
+        ok, msg = db.admin_update_user(user_id, data)
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/users/reset-password', methods=['POST'])
+@login_required('Admin')
+def api_admin_reset_password():
+    data = request.get_json() or {}
+    try:
+        user_id = int(data.get("user_id"))
+        new_password = str(data.get("new_password", ""))
+        ok, msg = db.admin_reset_password(user_id, new_password)
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/api/admin/users/delete', methods=['POST'])
+@login_required('Admin')
+def api_admin_delete_user():
+    data = request.get_json() or {}
+    try:
+        user_id = int(data.get("user_id"))
+        current_admin = session.get("user") or {}
+        ok, msg = db.admin_delete_user(user_id, current_admin.get("user_id"))
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
 
 @app.route('/api/assign', methods=['POST'])
 @login_required('Admin')

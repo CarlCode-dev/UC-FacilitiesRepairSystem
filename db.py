@@ -55,8 +55,21 @@ def verify_password(password, stored):
     check = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120000).hex()
     return secrets.compare_digest(check, digest)
 
+def floor_sort_key(name):
+    """Natural floor sorting: Ground Floor -> Mezzanine -> 2nd -> 3rd -> ... -> 12th."""
+    lower = str(name or "").lower().strip()
+    if 'ground' in lower or 'g/f' in lower:
+        return (0, 0)
+    if 'mezzanine' in lower or 'mezz' in lower:
+        return (1, 0)
+    import re
+    match = re.search(r'\d+', lower)
+    if match:
+        return (2, int(match.group()))
+    return (3, lower)
+
 def apply_schema_updates(cur):
-    """Bring an existing FixFlowDB in line with the current schema."""
+    """Bring an existing FixFlowDB in line with the current schema and location rules."""
     cur.execute("SELECT COL_LENGTH('USERS', 'employment_type')")
     if cur.fetchone()[0] is None:
         cur.execute("ALTER TABLE USERS ADD employment_type VARCHAR(20) NULL")
@@ -81,6 +94,8 @@ def apply_schema_updates(cur):
     demo_passwords = {
         "rsantos@uc.edu.ph": "Admin123",
         "amercado@uc.edu.ph": "Faculty123",
+        "mfernandez@uc.edu.ph": "Staff123",
+        "dgomez@uc.edu.ph": "Staff123",
     }
     for email, password in demo_passwords.items():
         cur.execute("SELECT password_hash FROM USERS WHERE email = ?", (email,))
@@ -88,22 +103,48 @@ def apply_schema_updates(cur):
         if row and "$" not in str(row[0]):
             cur.execute("UPDATE USERS SET password_hash = ? WHERE email = ?", (hash_password(password), email))
 
-    floor_names = (
-        "Ground Floor", "1st Floor", "2nd Floor", "3rd Floor",
-        "4th Floor", "5th Floor", "6th Floor", "7th Floor",
+    # --- MAIN BUILDING FLOORS ---
+    # Convert '1st Floor' in Main Building to 'Mezzanine'
+    cur.execute("UPDATE FLOOR SET floor_name = 'Mezzanine' WHERE building = 'Main Building' AND floor_name = '1st Floor'")
+    main_floors = (
+        "Ground Floor", "Mezzanine", "2nd Floor", "3rd Floor",
+        "4th Floor", "5th Floor", "6th Floor", "7th Floor"
     )
-    cur.execute("SELECT DISTINCT building FROM FLOOR")
-    for (building,) in cur.fetchall():
-        for floor_name in floor_names:
-            cur.execute(
-                "SELECT 1 FROM FLOOR WHERE building = ? AND floor_name = ?",
-                (building, floor_name)
-            )
-            if not cur.fetchone():
-                cur.execute(
-                    "INSERT INTO FLOOR (building, floor_name) VALUES (?, ?)",
-                    (building, floor_name)
-                )
+    for floor_name in main_floors:
+        cur.execute("SELECT 1 FROM FLOOR WHERE building = 'Main Building' AND floor_name = ?", (floor_name,))
+        if not cur.fetchone():
+            cur.execute("INSERT INTO FLOOR (building, floor_name) VALUES ('Main Building', ?)", (floor_name,))
+
+    # --- ENGINEERING BUILDING FLOORS ---
+    # Ensure Ground Floor exists for Engineering Building
+    cur.execute("SELECT floor_id FROM FLOOR WHERE building = 'Engineering Building' AND floor_name = 'Ground Floor'")
+    row_eng_gf = cur.fetchone()
+    if not row_eng_gf:
+        cur.execute("INSERT INTO FLOOR (building, floor_name) VALUES ('Engineering Building', 'Ground Floor')")
+        cur.execute("SELECT floor_id FROM FLOOR WHERE building = 'Engineering Building' AND floor_name = 'Ground Floor'")
+        row_eng_gf = cur.fetchone()
+    eng_gf_id = row_eng_gf[0]
+
+    # Convert '2nd Floor' in Engineering Building to 'Mezzanine' (no 2nd floor, just mezzanine)
+    cur.execute("UPDATE FLOOR SET floor_name = 'Mezzanine' WHERE building = 'Engineering Building' AND floor_name = '2nd Floor'")
+
+    # If '1st Floor' exists for Engineering Building, re-point any locations to Ground Floor and remove '1st Floor'
+    cur.execute("SELECT floor_id FROM FLOOR WHERE building = 'Engineering Building' AND floor_name = '1st Floor'")
+    row_eng_1f = cur.fetchone()
+    if row_eng_1f:
+        cur.execute("UPDATE LOCATION SET floor_id = ? WHERE floor_id = ?", (eng_gf_id, row_eng_1f[0]))
+        cur.execute("DELETE FROM FLOOR WHERE floor_id = ?", (row_eng_1f[0],))
+
+    # Ensure Engineering Building floors Ground Floor, Mezzanine, 3rd to 12th floor exist
+    eng_floors = (
+        "Ground Floor", "Mezzanine", "3rd Floor", "4th Floor", "5th Floor",
+        "6th Floor", "7th Floor", "8th Floor", "9th Floor", "10th Floor",
+        "11th Floor", "12th Floor"
+    )
+    for floor_name in eng_floors:
+        cur.execute("SELECT 1 FROM FLOOR WHERE building = 'Engineering Building' AND floor_name = ?", (floor_name,))
+        if not cur.fetchone():
+            cur.execute("INSERT INTO FLOOR (building, floor_name) VALUES ('Engineering Building', ?)", (floor_name,))
 
 def get_role_id(cur, role_name):
     cur.execute("SELECT role_id FROM ROLE WHERE role_name = ?", (role_name,))
@@ -182,20 +223,25 @@ def init_db_seed():
             print("[SEED] Seeding FLOOR table...")
             floors = [
                 ("Main Building", "Ground Floor"),
+                ("Main Building", "Mezzanine"),
                 ("Main Building", "2nd Floor"),
                 ("Main Building", "3rd Floor"),
                 ("Main Building", "4th Floor"),
                 ("Main Building", "5th Floor"),
-                ("Engineering Building", "1st Floor"),
-                ("Engineering Building", "2nd Floor"),
-                ("Main Building", "1st Floor"),
                 ("Main Building", "6th Floor"),
                 ("Main Building", "7th Floor"),
+                ("Engineering Building", "Ground Floor"),
+                ("Engineering Building", "Mezzanine"),
                 ("Engineering Building", "3rd Floor"),
                 ("Engineering Building", "4th Floor"),
                 ("Engineering Building", "5th Floor"),
                 ("Engineering Building", "6th Floor"),
                 ("Engineering Building", "7th Floor"),
+                ("Engineering Building", "8th Floor"),
+                ("Engineering Building", "9th Floor"),
+                ("Engineering Building", "10th Floor"),
+                ("Engineering Building", "11th Floor"),
+                ("Engineering Building", "12th Floor"),
             ]
             cur.executemany("INSERT INTO FLOOR (building, floor_name) VALUES (?, ?)", floors)
 
@@ -294,13 +340,44 @@ def get_categories():
     conn.close()
     return res
 
-def get_floors():
+def get_floors(building=None):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT floor_id, building, floor_name FROM FLOOR ORDER BY floor_id")
-    res = rows_to_dicts(cur, cur.fetchall())
-    conn.close()
-    return res
+    try:
+        if building:
+            cur.execute("SELECT floor_id, building, floor_name FROM FLOOR WHERE building = ?", (building,))
+        else:
+            cur.execute("SELECT floor_id, building, floor_name FROM FLOOR")
+        rows = rows_to_dicts(cur, cur.fetchall())
+        rows.sort(key=lambda f: (f["building"], floor_sort_key(f["floor_name"])))
+        return rows
+    finally:
+        cur.close()
+        conn.close()
+
+def get_buildings():
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT DISTINCT building FROM FLOOR ORDER BY building")
+        return [row[0] for row in cur.fetchall()]
+    finally:
+        cur.close()
+        conn.close()
+
+def get_all_buildings_and_floors():
+    """Returns a dict mapping building -> list of floor dicts in natural sorted order."""
+    floors = get_floors()
+    mapping = {}
+    for f in floors:
+        b = f["building"]
+        if b not in mapping:
+            mapping[b] = []
+        mapping[b].append({
+            "floor_id": f["floor_id"],
+            "floor_name": f["floor_name"]
+        })
+    return mapping
 
 def get_floor_id(building, floor_name):
     conn = get_connection()
@@ -316,13 +393,25 @@ def get_floor_id(building, floor_name):
         cur.close()
         conn.close()
 
-def get_locations():
+def get_locations(building=None, floor_id=None):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT location_id, building, room, floor_id FROM LOCATION ORDER BY floor_id, room")
-    res = rows_to_dicts(cur, cur.fetchall())
-    conn.close()
-    return res
+    try:
+        query = "SELECT location_id, building, room, floor_id FROM LOCATION WHERE 1=1"
+        params = []
+        if building:
+            query += " AND building = ?"
+            params.append(building)
+        if floor_id:
+            query += " AND floor_id = ?"
+            params.append(int(floor_id))
+        query += " ORDER BY building, floor_id, room"
+        cur.execute(query, params)
+        res = rows_to_dicts(cur, cur.fetchall())
+        return res
+    finally:
+        cur.close()
+        conn.close()
 
 def get_or_create_location(floor_id, room_no):
     """
@@ -922,6 +1011,348 @@ def create_account(account):
     except Exception as e:
         conn.rollback()
         raise e
+    finally:
+        cur.close()
+        conn.close()
+
+# ==============================================================================
+# DATA MANAGEMENT FUNCTIONS
+# ==============================================================================
+
+def add_building(building_name, floor_names=None):
+    """Adds a new building and optional initial floors into FLOOR table."""
+    building_name = building_name.strip()
+    if not building_name:
+        raise ValueError("Building name is required.")
+    
+    if not floor_names:
+        floor_names = ["Ground Floor", "Mezzanine", "2nd Floor", "3rd Floor"]
+    elif isinstance(floor_names, str):
+        floor_names = [f.strip() for f in floor_names.split(",") if f.strip()]
+    
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        added_count = 0
+        for fn in floor_names:
+            fn = fn.strip()
+            if not fn:
+                continue
+            cur.execute("SELECT 1 FROM FLOOR WHERE building = ? AND floor_name = ?", (building_name, fn))
+            if not cur.fetchone():
+                cur.execute("INSERT INTO FLOOR (building, floor_name) VALUES (?, ?)", (building_name, fn))
+                added_count += 1
+        conn.commit()
+        return True, f"Building '{building_name}' added with {added_count} floor(s)."
+    finally:
+        cur.close()
+        conn.close()
+
+def add_floor(building_name, floor_name):
+    """Adds a single floor to an existing building."""
+    building_name = building_name.strip()
+    floor_name = floor_name.strip()
+    if not building_name or not floor_name:
+        raise ValueError("Both building name and floor name are required.")
+    
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT floor_id FROM FLOOR WHERE building = ? AND floor_name = ?", (building_name, floor_name))
+        row = cur.fetchone()
+        if row:
+            return False, f"Floor '{floor_name}' already exists for {building_name}."
+        
+        cur.execute("INSERT INTO FLOOR (building, floor_name) VALUES (?, ?)", (building_name, floor_name))
+        conn.commit()
+        return True, f"Floor '{floor_name}' successfully added to {building_name}."
+    finally:
+        cur.close()
+        conn.close()
+
+def delete_floor(floor_id):
+    """Deletes a floor if no locations or requests reference it."""
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT COUNT(*) FROM LOCATION WHERE floor_id = ?", (floor_id,))
+        count = cur.fetchone()[0]
+        if count > 0:
+            return False, f"Cannot delete floor: {count} location(s) are assigned to it. Remove or reassign them first."
+        
+        cur.execute("DELETE FROM FLOOR WHERE floor_id = ?", (floor_id,))
+        conn.commit()
+        return True, "Floor deleted successfully."
+    finally:
+        cur.close()
+        conn.close()
+
+def add_location_record(building, floor_id, room):
+    """Creates a predefined location in LOCATION table."""
+    building = building.strip()
+    room = room.strip()
+    if not room:
+        raise ValueError("Room name / number is required.")
+    
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT building FROM FLOOR WHERE floor_id = ?", (floor_id,))
+        floor_row = cur.fetchone()
+        if not floor_row:
+            return False, "Selected floor does not exist."
+        b_name = floor_row[0]
+        
+        cur.execute("SELECT location_id FROM LOCATION WHERE floor_id = ? AND LOWER(room) = LOWER(?)", (floor_id, room))
+        if cur.fetchone():
+            return False, f"Location '{room}' already exists on this floor."
+        
+        cur.execute(
+            """
+            INSERT INTO LOCATION (building, room, floor_id)
+            OUTPUT INSERTED.location_id
+            VALUES (?, ?, ?)
+            """,
+            (b_name, room, floor_id)
+        )
+        new_loc_id = cur.fetchone()[0]
+        conn.commit()
+        return True, f"Location '{room}' created successfully."
+    finally:
+        cur.close()
+        conn.close()
+
+def delete_location_record(location_id):
+    """Deletes a location if no repair tickets use it."""
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT COUNT(*) FROM REQUEST WHERE location_id = ?", (location_id,))
+        req_count = cur.fetchone()[0]
+        if req_count > 0:
+            return False, f"Cannot delete location: {req_count} repair ticket(s) are linked to it."
+        
+        cur.execute("DELETE FROM LOCATION WHERE location_id = ?", (location_id,))
+        conn.commit()
+        return True, "Location deleted successfully."
+    finally:
+        cur.close()
+        conn.close()
+
+def get_locations_with_stats():
+    """Returns all locations with building, floor_name, and request count."""
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        query = """
+            SELECT l.location_id, l.building, l.room, l.floor_id, f.floor_name,
+                   COUNT(r.request_id) AS request_count
+            FROM LOCATION l
+            JOIN FLOOR f ON l.floor_id = f.floor_id
+            LEFT JOIN REQUEST r ON l.location_id = r.location_id
+            GROUP BY l.location_id, l.building, l.room, l.floor_id, f.floor_name
+            ORDER BY l.building, l.room
+        """
+        cur.execute(query)
+        rows = rows_to_dicts(cur, cur.fetchall())
+        rows.sort(key=lambda x: (x["building"], floor_sort_key(x["floor_name"]), x["room"]))
+        return rows
+    finally:
+        cur.close()
+        conn.close()
+
+# ==============================================================================
+# ACCOUNT MANAGEMENT FUNCTIONS
+# ==============================================================================
+
+def get_roles():
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT role_id, role_name FROM ROLE ORDER BY role_id")
+        return rows_to_dicts(cur, cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+def get_all_users():
+    """Returns all registered users with role, department, and activity statistics."""
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        query = """
+            SELECT u.user_id, u.first_name, u.last_name, u.school_id_no, u.email,
+                   u.contact_no, u.employment_type,
+                   CONVERT(VARCHAR(16), u.created_at, 120) AS created_at,
+                   d.department_id, d.department_name,
+                   r.role_id, r.role_name,
+                   (SELECT COUNT(*) FROM REQUEST req WHERE req.user_id = u.user_id) AS tickets_filed,
+                   (SELECT COUNT(*) FROM ASSIGNMENT asm WHERE asm.staff_id = u.user_id) AS jobs_assigned
+            FROM USERS u
+            JOIN DEPARTMENT d ON u.department_id = d.department_id
+            JOIN ROLE r ON u.role_id = r.role_id
+            ORDER BY u.user_id DESC
+        """
+        cur.execute(query)
+        return rows_to_dicts(cur, cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+def get_user_by_id(user_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        query = """
+            SELECT u.user_id, u.first_name, u.last_name, u.school_id_no, u.email,
+                   u.contact_no, u.employment_type,
+                   CONVERT(VARCHAR(16), u.created_at, 120) AS created_at,
+                   d.department_id, d.department_name,
+                   r.role_id, r.role_name
+            FROM USERS u
+            JOIN DEPARTMENT d ON u.department_id = d.department_id
+            JOIN ROLE r ON u.role_id = r.role_id
+            WHERE u.user_id = ?
+        """
+        cur.execute(query, (user_id,))
+        return row_to_dict(cur, cur.fetchone())
+    finally:
+        cur.close()
+        conn.close()
+
+def admin_create_user(account):
+    """Admin-only account creation. Supports Faculty, Staff, and Admin."""
+    role_name = account.get("role_name", "").strip().capitalize()
+    if role_name not in ("Faculty", "Staff", "Admin"):
+        return None, "Role must be Faculty, Staff, or Admin."
+    
+    first_name = account.get("first_name", "").strip()
+    last_name = account.get("last_name", "").strip()
+    school_id_no = account.get("school_id_no", "").strip()
+    email = account.get("email", "").strip()
+    password = account.get("password", "")
+    contact_no = account.get("contact_no", "").strip()
+    department_id = int(account.get("department_id", 1))
+    employment_type = account.get("employment_type", "").strip() or None
+
+    if not first_name or not last_name or not school_id_no or not email:
+        return None, "First name, last name, School/Employee ID, and email are required."
+    
+    if len(password) < 6:
+        return None, "Password must be at least 6 characters long."
+    
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT user_id FROM USERS WHERE LOWER(email) = LOWER(?) OR school_id_no = ?",
+            (email, school_id_no)
+        )
+        if cur.fetchone():
+            return None, "An account with this email address or School/Employee ID already exists."
+        
+        role_id = get_role_id(cur, role_name)
+        hashed = hash_password(password)
+
+        cur.execute(
+            """
+            INSERT INTO USERS (first_name, last_name, school_id_no, email, password_hash, contact_no, department_id, role_id, employment_type)
+            OUTPUT INSERTED.user_id
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (first_name, last_name, school_id_no, email, hashed, contact_no, department_id, role_id, employment_type)
+        )
+        new_id = cur.fetchone()[0]
+        conn.commit()
+        return get_user_by_id(new_id), None
+    finally:
+        cur.close()
+        conn.close()
+
+def admin_update_user(user_id, account):
+    """Updates user information."""
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT user_id FROM USERS WHERE user_id = ?", (user_id,))
+        if not cur.fetchone():
+            return False, "User not found."
+        
+        email = account.get("email", "").strip()
+        school_id_no = account.get("school_id_no", "").strip()
+        
+        cur.execute(
+            "SELECT user_id FROM USERS WHERE (LOWER(email) = LOWER(?) OR school_id_no = ?) AND user_id != ?",
+            (email, school_id_no, user_id)
+        )
+        if cur.fetchone():
+            return False, "Another user already has that email or ID number."
+        
+        role_id = int(account.get("role_id"))
+        department_id = int(account.get("department_id"))
+        employment_type = account.get("employment_type") or None
+
+        cur.execute(
+            """
+            UPDATE USERS
+            SET first_name = ?, last_name = ?, school_id_no = ?, email = ?,
+                contact_no = ?, department_id = ?, role_id = ?, employment_type = ?
+            WHERE user_id = ?
+            """,
+            (
+                account.get("first_name", "").strip(),
+                account.get("last_name", "").strip(),
+                school_id_no,
+                email,
+                account.get("contact_no", "").strip(),
+                department_id,
+                role_id,
+                employment_type,
+                user_id
+            )
+        )
+        conn.commit()
+        return True, "User updated successfully."
+    finally:
+        cur.close()
+        conn.close()
+
+def admin_reset_password(user_id, new_password):
+    """Admin resets a user's password with PBKDF2 salted hash."""
+    if len(new_password) < 6:
+        return False, "New password must be at least 6 characters long."
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        hashed = hash_password(new_password)
+        cur.execute("UPDATE USERS SET password_hash = ? WHERE user_id = ?", (hashed, user_id))
+        if cur.rowcount == 0:
+            return False, "User not found."
+        conn.commit()
+        return True, "Password has been successfully reset."
+    finally:
+        cur.close()
+        conn.close()
+
+def admin_delete_user(user_id, current_admin_id):
+    """Deletes a user account with safety checks."""
+    if int(user_id) == int(current_admin_id):
+        return False, "You cannot delete your own logged-in admin account."
+    
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT COUNT(*) FROM REQUEST WHERE user_id = ?", (user_id,))
+        if cur.fetchone()[0] > 0:
+            return False, "Cannot delete user: this user has submitted repair requests. Change their role or password instead."
+        
+        cur.execute("SELECT COUNT(*) FROM ASSIGNMENT WHERE staff_id = ?", (user_id,))
+        if cur.fetchone()[0] > 0:
+            return False, "Cannot delete user: technician has assigned work order records."
+        
+        cur.execute("DELETE FROM USERS WHERE user_id = ?", (user_id,))
+        conn.commit()
+        return True, "User account successfully deleted."
     finally:
         cur.close()
         conn.close()

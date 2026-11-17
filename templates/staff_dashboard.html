@@ -36,6 +36,24 @@
             </div>
         </div>
 
+        {% if current_user and current_user.role_name == 'Admin' %}
+        <!-- 4-Panel Navigation Pills -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1 mt-5 pt-3 border-t border-slate-100">
+            <a href="{{ url_for('admin_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-shield-halved text-ucblue-700"></i> Admin Dispatch
+            </a>
+            <a href="{{ url_for('staff_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-ucblue-900 text-white shadow-sm">
+                <i class="fa-solid fa-helmet-safety text-ucgold-400"></i> Staff Work Orders
+            </a>
+            <a href="{{ url_for('data_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-database text-ucblue-700"></i> Data Management
+            </a>
+            <a href="{{ url_for('account_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-users-gear text-ucblue-700"></i> Account Management
+            </a>
+        </div>
+        {% endif %}
+
         <!-- Metric Cards -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
             <div class="bg-blue-50/60 border border-blue-200 rounded-2xl p-4 flex items-center gap-4">

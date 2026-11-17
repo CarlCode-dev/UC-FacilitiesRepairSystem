@@ -252,13 +252,21 @@
 
                     <!-- Section: Location Selection (FLOOR & LOCATION) -->
                     <div class="pt-2 border-t border-slate-200">
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-ucblue-900 mb-3 flex items-center gap-2">
-                            <i class="fa-solid fa-map-pin text-ucgold-500"></i> 2. Location of Issue
-                        </h3>
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-ucblue-900 flex items-center gap-2">
+                                <i class="fa-solid fa-map-pin text-ucgold-500"></i> 2. Location of Issue
+                            </h3>
+                            {% if current_user and current_user.role_name == 'Admin' %}
+                            <a href="{{ url_for('data_management') }}" class="text-xs font-bold text-ucblue-700 hover:text-ucblue-900 hover:underline flex items-center gap-1.5 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                                <i class="fa-solid fa-database text-ucblue-600"></i>
+                                <span>Data Management (Add Locations)</span>
+                            </a>
+                            {% endif %}
+                        </div>
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                             <div>
                                 <label class="block text-xs font-bold text-slate-700 mb-1">Building <span class="text-rose-500">*</span></label>
-                                <select name="building" id="building-select" required class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none bg-white">
+                                <select name="building" id="building-select" onchange="onBuildingChanged()" required class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none bg-white">
                                     <option value="" disabled selected>Select Building</option>
                                     {% for building in buildings %}
                                     <option value="{{ building }}">{{ building }}</option>
@@ -267,22 +275,15 @@
                             </div>
                             <div>
                                 <label class="block text-xs font-bold text-slate-700 mb-1">Floor <span class="text-rose-500">*</span></label>
-                                <select name="floor_name" id="floor-select" required class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none bg-white">
-                                    <option value="" disabled selected>Select Floor</option>
-                                    <option value="Ground Floor">Ground Floor</option>
-                                    <option value="1st Floor">1st Floor</option>
-                                    <option value="2nd Floor">2nd Floor</option>
-                                    <option value="3rd Floor">3rd Floor</option>
-                                    <option value="4th Floor">4th Floor</option>
-                                    <option value="5th Floor">5th Floor</option>
-                                    <option value="6th Floor">6th Floor</option>
-                                    <option value="7th Floor">7th Floor</option>
+                                <select name="floor_name" id="floor-select" onchange="updateRoomSuggestions()" required class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none bg-white">
+                                    <option value="" disabled selected>Select Building First</option>
                                 </select>
                             </div>
                             <div>
                                 <label class="block text-xs font-bold text-slate-700 mb-1">Room <span class="text-rose-500">*</span></label>
-                                <input type="text" name="room" id="room-input" placeholder="e.g. 304 or CCS Lab 1" required
+                                <input type="text" name="room" id="room-input" list="room-suggestions" placeholder="e.g. 304 or CCS Lab 1" required
                                        class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 focus:border-ucblue-600 outline-none font-semibold">
+                                <datalist id="room-suggestions"></datalist>
                             </div>
                         </div>
                     </div>
@@ -484,6 +485,57 @@
 
 {% block scripts %}
 <script>
+    // Live Campus Directory passed from Backend FixFlowDB
+    let CAMPUS_BUILDINGS_AND_FLOORS = {{ buildings_and_floors | tojson | safe }};
+    let CAMPUS_LOCATIONS = {{ locations | tojson | safe }};
+
+    function onBuildingChanged() {
+        const buildingSelect = document.getElementById('building-select');
+        const floorSelect = document.getElementById('floor-select');
+        const selectedBuilding = buildingSelect.value;
+        
+        floorSelect.innerHTML = '<option value="" disabled selected>Select Floor</option>';
+        
+        if (!selectedBuilding || !CAMPUS_BUILDINGS_AND_FLOORS[selectedBuilding]) {
+            floorSelect.disabled = true;
+            return;
+        }
+        
+        floorSelect.disabled = false;
+        const floors = CAMPUS_BUILDINGS_AND_FLOORS[selectedBuilding];
+        floors.forEach(f => {
+            const opt = document.createElement('option');
+            opt.value = f.floor_name;
+            opt.textContent = f.floor_name;
+            floorSelect.appendChild(opt);
+        });
+
+        updateRoomSuggestions();
+    }
+
+    function updateRoomSuggestions() {
+        const buildingSelect = document.getElementById('building-select');
+        const floorSelect = document.getElementById('floor-select');
+        const b = buildingSelect.value;
+        const f = floorSelect.value;
+        const datalist = document.getElementById('room-suggestions');
+        if (!datalist) return;
+        datalist.innerHTML = '';
+        
+        if (b && Array.isArray(CAMPUS_LOCATIONS)) {
+            const matches = CAMPUS_LOCATIONS.filter(loc => {
+                if (loc.building !== b) return false;
+                if (f && loc.floor_name && loc.floor_name !== f) return false;
+                return true;
+            });
+            matches.forEach(loc => {
+                const opt = document.createElement('option');
+                opt.value = loc.room;
+                datalist.appendChild(opt);
+            });
+        }
+    }
+
     // Photo Attachment Handlers
     let selectedImageData = null;
     let removeExistingImage = false;
@@ -579,8 +631,14 @@
         form.contact_no.value = req.contact_no || '';
         if (req.department_id) form.department_id.value = req.department_id;
         if (req.employment_type) form.employment_type.value = req.employment_type;
-        if (req.building) form.building.value = req.building;
-        if (req.floor_name) form.floor_name.value = req.floor_name;
+        if (req.building) {
+            form.building.value = req.building;
+            onBuildingChanged();
+        }
+        if (req.floor_name) {
+            form.floor_name.value = req.floor_name;
+            updateRoomSuggestions();
+        }
         form.room.value = req.room || '';
         if (req.category_id) form.category_id.value = req.category_id;
         if (req.priority) form.priority.value = req.priority;

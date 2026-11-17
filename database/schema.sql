@@ -151,33 +151,38 @@ INSERT INTO STATUS (status_name, description) VALUES
 -- Floors (UC Main Buildings)
 INSERT INTO FLOOR (building, floor_name) VALUES
 ('Main Building', 'Ground Floor'),
+('Main Building', 'Mezzanine'),
 ('Main Building', '2nd Floor'),
 ('Main Building', '3rd Floor'),
 ('Main Building', '4th Floor'),
 ('Main Building', '5th Floor'),
-('Engineering Building', '1st Floor'),
-('Engineering Building', '2nd Floor'),
-('Engineering Building', '3rd Floor'),
-('Main Building', '1st Floor'),
 ('Main Building', '6th Floor'),
 ('Main Building', '7th Floor'),
+('Engineering Building', 'Ground Floor'),
+('Engineering Building', 'Mezzanine'),
+('Engineering Building', '3rd Floor'),
 ('Engineering Building', '4th Floor'),
 ('Engineering Building', '5th Floor'),
 ('Engineering Building', '6th Floor'),
-('Engineering Building', '7th Floor');
+('Engineering Building', '7th Floor'),
+('Engineering Building', '8th Floor'),
+('Engineering Building', '9th Floor'),
+('Engineering Building', '10th Floor'),
+('Engineering Building', '11th Floor'),
+('Engineering Building', '12th Floor');
 
 -- Locations
 INSERT INTO LOCATION (building, room, floor_id) VALUES
 ('Main Building', 'Room 101', 1),
 ('Main Building', 'Faculty Room G/F', 1),
-('Main Building', 'Room 205 (Lecture)', 2),
-('Main Building', 'Room 208', 2),
-('Main Building', 'CCS Computer Lab 1', 3),
-('Main Building', 'CCS Computer Lab 2', 3),
-('Main Building', 'Male CR 3F', 3),
-('Main Building', 'Room 401', 4),
-('Main Building', 'Audio Visual Hall', 4),
-('Main Building', 'Room 502', 5),
-('Engineering Building', 'Circuits Lab 1F', 6),
-('Engineering Building', 'Drawing Room 2F', 7);
+('Main Building', 'Room 205 (Lecture)', 3),
+('Main Building', 'Room 208', 3),
+('Main Building', 'CCS Computer Lab 1', 4),
+('Main Building', 'CCS Computer Lab 2', 4),
+('Main Building', 'Male CR 3F', 4),
+('Main Building', 'Room 401', 5),
+('Main Building', 'Audio Visual Hall', 5),
+('Main Building', 'Room 502', 6),
+('Engineering Building', 'Circuits Lab Ground Floor', 9),
+('Engineering Building', 'Drawing Room Mezzanine', 10);
 GO

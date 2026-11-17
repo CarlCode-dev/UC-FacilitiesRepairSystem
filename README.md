@@ -20,20 +20,40 @@ The system maps directly to the exact database schema:
 
 ---
 
-## 🎨 Three Core Interfaces
+## 🎨 Core Interfaces & 4 Primary Admin Panels
 
-1. **Campus User Portal (`/`)**
-   * **Submit Repair Form**: Dynamic floor-to-room cascading selector, urgency priority flags, and detailed descriptions.
-   * **Real-time Ticket Tracker**: Enter Request ID (e.g. `101`) to view a 4-step live progress timeline (*Submitted → Assigned → In Progress → Completed*).
+1. **User Authentication & Access Control**
+   * **Login (`/login`)**: Role-based authentication (Faculty, Staff, Admin) with password verification against `USERS.password_hash`.
+   * **Admin-Only Account Provisioning**: Public registration is disabled. User accounts are created and managed exclusively by Facilities Administration through the **Account Management** panel.
+   * **Logout (`/logout`)**: Clears active session.
 
-2. **Facilities Coordinator & Admin Dispatch (`/admin`)**
+2. **Campus User Portal (`/`)**
+   * Accessible by authenticated **Faculty** and **Admin**.
+   * **Dynamic Building & Floor Selection**:
+     * **Main Building**: Auto-reveals **Ground Floor**, **Mezzanine** (replaces 1st floor), and **2nd to 7th Floor**.
+     * **Engineering Building**: Auto-reveals **Ground Floor**, **Mezzanine** (replaces 2nd floor, no 2nd floor), and **3rd to 12th Floor**.
+     * **Custom Buildings**: Dynamically renders any newly added building and floor created in Data Management.
+   * **Real-time Ticket Tracker**: Enter Request ID (e.g. `101`) to view a live 4-step progress timeline (*Submitted → Assigned → In Progress → Completed*).
+   * **Edit Pending Tickets**: Requesters can modify ticket details, building, floor, room, and images while status is still Pending.
+
+3. **Panel 1: Admin Dispatch (`/admin`)**
    * Operational KPI metrics (Total Requests, Pending Review, In Progress, Resolved).
    * Search and filter by Building, Room, Urgency, Category, and Status.
-   * **Staff Assignment Modal**: Dispatch work orders directly to technicians.
+   * **Staff Assignment Modal**: Dispatch work orders directly to technicians (`ASSIGNMENT` table).
 
-3. **Technician / Maintenance Staff View (`/staff-dashboard`)**
+4. **Panel 2: Staff Work Orders (`/staff-dashboard`)**
    * Active work orders list for maintenance staff.
    * Action triggers: *"Start Repair Work"* (logs start time) and *"Mark as Completed"* (logs resolution remarks).
+
+5. **Panel 3: Data Management (`/admin/data-management`)**
+   * Dynamic building and floor configuration.
+   * Predefined room and location registry.
+   * Automatically updates FixFlowDB and dynamically syncs to the issue reporting and tracking selectors.
+
+6. **Panel 4: Account Management (`/admin/account-management`)**
+   * Comprehensive user provisioning for Faculty, Staff technicians, and Administrators.
+   * PBKDF2-HMAC-SHA256 salted password hashing.
+   * Edit profile details, reset user passwords, and manage access privileges.
 
 ---
 
@@ -51,6 +71,9 @@ The system maps directly to the exact database schema:
    *(Or double-click `run.bat`)*
 
 3. Open your browser and navigate to:
-   * **Public / Student Portal:** [http://127.0.0.1:5000](http://127.0.0.1:5000)
-   * **Admin Dispatch Hub:** [http://127.0.0.1:5000/admin](http://127.0.0.1:5000/admin)
-   * **Technician Work Orders:** [http://127.0.0.1:5000/staff-dashboard](http://127.0.0.1:5000/staff-dashboard)
+   * **Login Portal:** [http://127.0.0.1:5000/login](http://127.0.0.1:5000/login)
+   * **Campus Portal (Submit & Track):** [http://127.0.0.1:5000](http://127.0.0.1:5000)
+   * **Admin Dispatch:** [http://127.0.0.1:5000/admin](http://127.0.0.1:5000/admin)
+   * **Staff Work Orders:** [http://127.0.0.1:5000/staff-dashboard](http://127.0.0.1:5000/staff-dashboard)
+   * **Data Management:** [http://127.0.0.1:5000/admin/data-management](http://127.0.0.1:5000/admin/data-management)
+   * **Account Management:** [http://127.0.0.1:5000/admin/account-management](http://127.0.0.1:5000/admin/account-management)

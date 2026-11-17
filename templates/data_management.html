@@ -1,0 +1,506 @@
+{% extends "base.html" %}
+
+{% block title %}Data Management | UC Main Facilities{% endblock %}
+
+{% block content %}
+<div class="bg-white border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+                <img src="{{ url_for('static', filename='images/uc-logo.png') }}" 
+                     alt="UC Logo" 
+                     class="w-14 h-14 object-contain drop-shadow"
+                     onerror="this.onerror=null; this.src='/uc-logo.png';">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-ucblue-100 text-ucblue-900 uppercase tracking-wider">
+                            Data Management Hub
+                        </span>
+                        <span class="text-xs text-slate-400">FixFlowDB Live Sync</span>
+                    </div>
+                    <h1 class="text-2xl font-black text-slate-900 tracking-tight mt-1">Campus Buildings, Floors & Location Management</h1>
+                    <p class="text-xs text-slate-500">Configure facilities metadata. Any new building or location added here immediately updates repair ticket forms.</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2.5">
+                <button onclick="openAddBuildingModal()" class="bg-ucblue-900 hover:bg-ucblue-800 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shadow-sm">
+                    <i class="fa-solid fa-plus text-ucgold-400"></i> Add Building
+                </button>
+                <button onclick="openAddLocationModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shadow-sm">
+                    <i class="fa-solid fa-map-pin"></i> Add Location
+                </button>
+            </div>
+        </div>
+
+        <!-- 4-Panel Navigation Pills -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1 mt-5 pt-3 border-t border-slate-100">
+            <a href="{{ url_for('admin_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-shield-halved text-ucblue-700"></i> Admin Dispatch
+            </a>
+            <a href="{{ url_for('staff_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-helmet-safety text-ucblue-700"></i> Staff Work Orders
+            </a>
+            <a href="{{ url_for('data_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-ucblue-900 text-white shadow-sm">
+                <i class="fa-solid fa-database text-ucgold-400"></i> Data Management
+            </a>
+            <a href="{{ url_for('account_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-users-gear text-ucblue-700"></i> Account Management
+            </a>
+        </div>
+
+        <!-- 4 Stat Counters -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-ucblue-100 text-ucblue-900 flex items-center justify-center text-xl font-bold">
+                    <i class="fa-solid fa-building"></i>
+                </div>
+                <div>
+                    <div class="text-2xl font-black text-slate-900">{{ buildings|length }}</div>
+                    <div class="text-xs font-medium text-slate-500">Campus Buildings</div>
+                </div>
+            </div>
+
+            <div class="bg-blue-50/60 border border-blue-200 rounded-2xl p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-blue-100 text-ucblue-800 flex items-center justify-center text-xl font-bold">
+                    <i class="fa-solid fa-layer-group"></i>
+                </div>
+                <div>
+                    {% set total_floors = namespace(count=0) %}
+                    {% for b, fls in buildings_and_floors.items() %}
+                        {% set total_floors.count = total_floors.count + fls|length %}
+                    {% endfor %}
+                    <div class="text-2xl font-black text-ucblue-900">{{ total_floors.count }}</div>
+                    <div class="text-xs font-bold text-ucblue-700">Configured Floors</div>
+                </div>
+            </div>
+
+            <div class="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-xl font-bold">
+                    <i class="fa-solid fa-door-open"></i>
+                </div>
+                <div>
+                    <div class="text-2xl font-black text-emerald-900">{{ locations|length }}</div>
+                    <div class="text-xs font-bold text-emerald-700">Registered Rooms</div>
+                </div>
+            </div>
+
+            <div class="bg-amber-50/60 border border-amber-200 rounded-2xl p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-xl font-bold">
+                    <i class="fa-solid fa-tags"></i>
+                </div>
+                <div>
+                    <div class="text-2xl font-black text-amber-900">{{ categories|length }}</div>
+                    <div class="text-xs font-bold text-amber-700">Repair Categories</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Main Content Tabs -->
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    
+    <!-- Section 1: Buildings and Floors Hierarchy -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div>
+                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <i class="fa-solid fa-building text-ucblue-700"></i> Buildings & Floor Configuration
+                </h2>
+                <p class="text-xs text-slate-500">Floor options defined here are dynamically served to the issue reporting and track sections.</p>
+            </div>
+            <button onclick="openAddFloorModal()" class="text-xs font-bold text-ucblue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5">
+                <i class="fa-solid fa-plus text-ucblue-700"></i> Add Floor to Building
+            </button>
+        </div>
+
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            {% for b_name, fls in buildings_and_floors.items() %}
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-ucblue-900 text-white flex items-center justify-center font-bold text-sm">
+                                <i class="fa-solid fa-landmark"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-black text-slate-900">{{ b_name }}</h3>
+                                <p class="text-[11px] text-slate-500">{{ fls|length }} Floor Levels</p>
+                            </div>
+                        </div>
+                        <button onclick="openAddFloorModal('{{ b_name }}')" class="text-[11px] font-bold text-ucblue-700 hover:text-ucblue-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
+                            <i class="fa-solid fa-plus mr-1"></i> Add Floor
+                        </button>
+                    </div>
+
+                    <div class="mt-3.5">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-2">Available Floors:</span>
+                        <div class="flex flex-wrap gap-1.5">
+                            {% for fl in fls %}
+                            <div class="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs px-2.5 py-1 rounded-lg shadow-2xs font-semibold group hover:border-blue-300">
+                                <span>{{ fl.floor_name }}</span>
+                                <button onclick="deleteFloor({{ fl.floor_id }}, '{{ fl.floor_name }}', '{{ b_name }}')" 
+                                        title="Delete floor level" 
+                                        class="text-slate-300 hover:text-rose-600 ml-1 transition-colors">
+                                    <i class="fa-solid fa-xmark text-[11px]"></i>
+                                </button>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-4 pt-3 border-t border-slate-200/80 text-[11px] text-slate-500 flex items-center justify-between">
+                    <span><i class="fa-solid fa-circle-check text-emerald-500 mr-1"></i> Active in dropdowns</span>
+                    <span class="font-mono text-slate-400">FixFlowDB</span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Section 2: Predefined Rooms & Locations Registry -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-5 border-b border-slate-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div>
+                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <i class="fa-solid fa-map-location-dot text-emerald-600"></i> Predefined Location & Room Registry
+                </h2>
+                <p class="text-xs text-slate-500">Rooms and venues saved here auto-suggest in the issue reporting and track form.</p>
+            </div>
+            <div class="flex items-center gap-3 w-full md:w-auto">
+                <div class="relative flex-grow sm:flex-grow-0 sm:w-64">
+                    <i class="fa-solid fa-search absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+                    <input type="text" id="loc-search-input" onkeyup="filterLocationsTable()" placeholder="Search room or building..." 
+                           class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none">
+                </div>
+                <button onclick="openAddLocationModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shadow-sm whitespace-nowrap">
+                    <i class="fa-solid fa-plus"></i> New Room
+                </button>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse" id="locations-table">
+                <thead>
+                    <tr class="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                        <th class="py-3 px-4">Location ID</th>
+                        <th class="py-3 px-4">Building</th>
+                        <th class="py-3 px-4">Floor Level</th>
+                        <th class="py-3 px-4">Room / Facility Name</th>
+                        <th class="py-3 px-4 text-center">Linked Tickets</th>
+                        <th class="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-xs">
+                    {% for loc in locations %}
+                    <tr class="hover:bg-slate-50/60 transition-colors loc-row" data-search="{{ loc.building|lower }} {{ loc.floor_name|lower }} {{ loc.room|lower }}">
+                        <td class="py-3 px-4 font-mono font-bold text-slate-400">LOC-{{ loc.location_id }}</td>
+                        <td class="py-3 px-4 font-bold text-slate-800">
+                            <i class="fa-solid fa-building text-slate-400 mr-1.5 text-[11px]"></i>{{ loc.building }}
+                        </td>
+                        <td class="py-3 px-4">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-[11px] bg-slate-100 text-slate-700">
+                                {{ loc.floor_name }}
+                            </span>
+                        </td>
+                        <td class="py-3 px-4 font-black text-ucblue-900">{{ loc.room }}</td>
+                        <td class="py-3 px-4 text-center">
+                            {% if loc.request_count > 0 %}
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[11px] bg-blue-100 text-ucblue-800">
+                                {{ loc.request_count }} tickets
+                            </span>
+                            {% else %}
+                            <span class="text-slate-400 text-[11px]">0</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-3 px-4 text-right">
+                            <button onclick="deleteLocation({{ loc.location_id }}, '{{ loc.room }}')" 
+                                    class="text-xs text-rose-600 hover:text-rose-800 font-bold px-2 py-1 rounded hover:bg-rose-50 transition-colors">
+                                <i class="fa-solid fa-trash mr-1"></i> Delete
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================================== -->
+<!-- MODALS -->
+<!-- ============================================================================== -->
+
+<!-- 1. Modal: Add Building -->
+<div id="modal-add-building" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-landmark text-ucblue-700"></i> Add New Building
+            </h3>
+            <button onclick="closeModal('modal-add-building')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <form onsubmit="handleAddBuilding(event)" class="space-y-4 mt-4">
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Building Name <span class="text-rose-500">*</span></label>
+                <input type="text" id="new-building-name" placeholder="e.g. Science & Technology Complex" required
+                       class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Initial Floors (comma-separated)</label>
+                <input type="text" id="new-building-floors" placeholder="Ground Floor, Mezzanine, 2nd Floor, 3rd Floor"
+                       value="Ground Floor, Mezzanine, 2nd Floor, 3rd Floor"
+                       class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none">
+                <p class="text-[11px] text-slate-400 mt-1">Separate floor names with commas. You can add more later.</p>
+            </div>
+            <div class="flex gap-2 pt-2">
+                <button type="button" onclick="closeModal('modal-add-building')" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-xl transition-all">Cancel</button>
+                <button type="submit" class="flex-1 bg-ucblue-900 hover:bg-ucblue-800 text-white font-bold text-xs py-2.5 rounded-xl transition-all">Save Building</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 2. Modal: Add Floor to Building -->
+<div id="modal-add-floor" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-layer-group text-ucblue-700"></i> Add Floor Level
+            </h3>
+            <button onclick="closeModal('modal-add-floor')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <form onsubmit="handleAddFloor(event)" class="space-y-4 mt-4">
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Target Building <span class="text-rose-500">*</span></label>
+                <select id="floor-target-building" required class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none bg-white">
+                    {% for b in buildings %}
+                    <option value="{{ b }}">{{ b }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Floor Name / Label <span class="text-rose-500">*</span></label>
+                <input type="text" id="new-floor-name" placeholder="e.g. 8th Floor, Roof Deck, Basement" required
+                       class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none">
+            </div>
+            <div class="flex gap-2 pt-2">
+                <button type="button" onclick="closeModal('modal-add-floor')" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-xl transition-all">Cancel</button>
+                <button type="submit" class="flex-1 bg-ucblue-900 hover:bg-ucblue-800 text-white font-bold text-xs py-2.5 rounded-xl transition-all">Add Floor</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 3. Modal: Add Location / Room -->
+<div id="modal-add-location" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-map-pin text-emerald-600"></i> Register New Room / Location
+            </h3>
+            <button onclick="closeModal('modal-add-location')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <form onsubmit="handleAddLocation(event)" class="space-y-4 mt-4">
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Building <span class="text-rose-500">*</span></label>
+                <select id="loc-building-select" onchange="onModalBuildingChange()" required class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none bg-white">
+                    <option value="" disabled selected>Select Building</option>
+                    {% for b in buildings %}
+                    <option value="{{ b }}">{{ b }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Floor Level <span class="text-rose-500">*</span></label>
+                <select id="loc-floor-select" required class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none bg-white">
+                    <option value="" disabled selected>Select Building First</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Room / Venue Name <span class="text-rose-500">*</span></label>
+                <input type="text" id="loc-room-name" placeholder="e.g. Room 305 or CCS Multimedia Lab" required
+                       class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none font-semibold">
+            </div>
+            <div class="flex gap-2 pt-2">
+                <button type="button" onclick="closeModal('modal-add-location')" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-xl transition-all">Cancel</button>
+                <button type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 rounded-xl transition-all">Save Location</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const BUILDINGS_AND_FLOORS = {{ buildings_and_floors | tojson | safe }};
+
+    function openModal(id) {
+        document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+        document.getElementById(id).classList.add('hidden');
+    }
+
+    function openAddBuildingModal() {
+        document.getElementById('new-building-name').value = '';
+        openModal('modal-add-building');
+    }
+
+    function openAddFloorModal(bName = '') {
+        if (bName) {
+            document.getElementById('floor-target-building').value = bName;
+        }
+        document.getElementById('new-floor-name').value = '';
+        openModal('modal-add-floor');
+    }
+
+    function openAddLocationModal() {
+        document.getElementById('loc-room-name').value = '';
+        const bSelect = document.getElementById('loc-building-select');
+        if (bSelect.options.length > 1) {
+            bSelect.selectedIndex = 1;
+            onModalBuildingChange();
+        }
+        openModal('modal-add-location');
+    }
+
+    function onModalBuildingChange() {
+        const b = document.getElementById('loc-building-select').value;
+        const fSelect = document.getElementById('loc-floor-select');
+        fSelect.innerHTML = '<option value="" disabled selected>Select Floor</option>';
+        if (BUILDINGS_AND_FLOORS[b]) {
+            BUILDINGS_AND_FLOORS[b].forEach(fl => {
+                const opt = document.createElement('option');
+                opt.value = fl.floor_id;
+                opt.textContent = fl.floor_name;
+                fSelect.appendChild(opt);
+            });
+        }
+    }
+
+    async function handleAddBuilding(e) {
+        e.preventDefault();
+        const building_name = document.getElementById('new-building-name').value.trim();
+        const floors = document.getElementById('new-building-floors').value.trim();
+
+        try {
+            const res = await fetch('/api/admin/buildings/add', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ building_name, floors })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, 'success');
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (err) {
+            showToast('Network error adding building.', 'error');
+        }
+    }
+
+    async function handleAddFloor(e) {
+        e.preventDefault();
+        const building_name = document.getElementById('floor-target-building').value;
+        const floor_name = document.getElementById('new-floor-name').value.trim();
+
+        try {
+            const res = await fetch('/api/admin/floors/add', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ building_name, floor_name })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, 'success');
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (err) {
+            showToast('Network error adding floor.', 'error');
+        }
+    }
+
+    async function deleteFloor(floorId, floorName, buildingName) {
+        if (!confirm(`Are you sure you want to remove '${floorName}' from ${buildingName}?`)) return;
+
+        try {
+            const res = await fetch('/api/admin/floors/delete', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ floor_id: floorId })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, 'success');
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (err) {
+            showToast('Network error deleting floor.', 'error');
+        }
+    }
+
+    async function handleAddLocation(e) {
+        e.preventDefault();
+        const building = document.getElementById('loc-building-select').value;
+        const floor_id = document.getElementById('loc-floor-select').value;
+        const room = document.getElementById('loc-room-name').value.trim();
+
+        try {
+            const res = await fetch('/api/admin/locations/add', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ building, floor_id, room })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, 'success');
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (err) {
+            showToast('Network error adding location.', 'error');
+        }
+    }
+
+    async function deleteLocation(locationId, roomName) {
+        if (!confirm(`Are you sure you want to delete '${roomName}' from FixFlowDB?`)) return;
+
+        try {
+            const res = await fetch('/api/admin/locations/delete', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ location_id: locationId })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message, 'success');
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (err) {
+            showToast('Network error deleting location.', 'error');
+        }
+    }
+
+    function filterLocationsTable() {
+        const query = document.getElementById('loc-search-input').value.toLowerCase().trim();
+        const rows = document.querySelectorAll('.loc-row');
+        rows.forEach(row => {
+            const text = row.getAttribute('data-search') || '';
+            row.style.display = text.includes(query) ? '' : 'none';
+        });
+    }
+</script>
+{% endblock %}

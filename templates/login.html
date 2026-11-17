@@ -24,10 +24,20 @@
             <button type="submit" class="w-full bg-ucblue-900 hover:bg-ucblue-800 text-white font-bold text-sm py-2.5 rounded-xl">Log in</button>
         </form>
 
-        <div class="mt-6 pt-5 border-t border-slate-200 text-xs text-slate-600 space-y-2">
-            <p class="font-bold text-slate-800">Create an account</p>
-            <a href="{{ url_for('register', role_name='faculty') }}" class="block font-bold text-ucblue-800 hover:underline">Create Faculty account</a>            
-            <p class="pt-2 text-slate-500">Demo Faculty: amercado@uc.edu.ph / Faculty123<br>Demo Admin: rsantos@uc.edu.ph / Admin123</p>
+        <div class="mt-6 pt-5 border-t border-slate-200 text-xs text-slate-600 space-y-3">
+            <div class="p-3 bg-blue-50/70 border border-blue-200 rounded-xl text-slate-700">
+                <div class="flex items-center gap-2 font-bold text-ucblue-900 mb-1">
+                    <i class="fa-solid fa-lock text-ucblue-700"></i> Account Provisioning Notice
+                </div>
+                <p class="text-[11px] leading-relaxed text-slate-600">
+                    Public registration is disabled. All user, staff, and faculty accounts are created and managed exclusively by Facilities Administration through the <strong>Account Management</strong> panel.
+                </p>
+            </div>
+            <div class="pt-1 text-[11px] text-slate-500 space-y-1">
+                <p class="font-bold text-slate-700">Demo System Credentials:</p>
+                <p>• <strong>Admin:</strong> <span class="font-mono text-slate-700">rsantos@uc.edu.ph</span> / <span class="font-mono text-slate-700">Admin123</span></p>
+                <p>• <strong>Faculty:</strong> <span class="font-mono text-slate-700">amercado@uc.edu.ph</span> / <span class="font-mono text-slate-700">Faculty123</span></p>
+            </div>
         </div>
     </div>
 </section>
