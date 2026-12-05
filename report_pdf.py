@@ -465,8 +465,162 @@ def build_detailed_pdf(payload):
     return pdf.finalize()
 
 
+# ==============================================================================
+# SUMMARY REPORT CARDS (mirror the on-screen Summary tab layout)
+# ==============================================================================
+
+TRACK_GREY = (0.945, 0.961, 0.976)          # slate-100 bar track
+BAR_UC_BLUE_700 = (0.114, 0.306, 0.847)     # #1d4ed8
+TILE_STYLES = {
+    # label: (background, border, text)
+    "Pending": ((1.000, 0.984, 0.922), (0.992, 0.902, 0.541), (0.573, 0.251, 0.055)),
+    "Assigned": ((0.937, 0.965, 1.000), (0.749, 0.859, 0.996), UC_BLUE),
+    "In Progress": ((0.980, 0.961, 1.000), (0.914, 0.835, 1.000), (0.420, 0.129, 0.659)),
+    "Completed": ((0.925, 0.992, 0.961), (0.655, 0.953, 0.816), (0.024, 0.373, 0.275)),
+    "Cancelled": (SLATE_50, SLATE_200, SLATE_600),
+    "Urgent": ((1.000, 0.945, 0.949), (0.996, 0.804, 0.827), (0.624, 0.071, 0.224)),
+    "High": ((1.000, 0.984, 0.922), (0.992, 0.902, 0.541), (0.573, 0.251, 0.055)),
+    "Medium": ((0.937, 0.965, 1.000), (0.749, 0.859, 0.996), UC_BLUE),
+    "Low": (SLATE_50, SLATE_200, (0.200, 0.255, 0.333)),
+}
+_CARD_HEAD = 30.0
+_CARD_PAD = 12.0
+_BAR_ROW_H = 22.0
+_TILE_H = 42.0
+_TILE_GAP = 6.0
+
+
+def _bar_list_height(rows):
+    return _CARD_HEAD + max(1, len(rows)) * _BAR_ROW_H + _CARD_PAD
+
+
+def _bar_list_card(pdf, x, y, w, h, title, note, rows, color):
+    """Card with label / 'count (pct%)' over a rounded progress bar per row."""
+    pdf.rounded_rect(x, y, w, h, 7, fill=WHITE, stroke=SLATE_200, width=0.7)
+    pdf.text(x + _CARD_PAD, y + 18, title, size=8.5, bold=True, color=SLATE_900)
+    if note:
+        pdf.text(x + w - _CARD_PAD, y + 17, note, size=6.2, color=SLATE_400, align="right")
+    inner_x, inner_w = x + _CARD_PAD, w - 2 * _CARD_PAD
+    ry = y + _CARD_HEAD
+    if not rows:
+        pdf.text(x + w / 2.0, ry + 12, "No data in selected period.", size=7, color=SLATE_400, align="center")
+        return
+    for row in rows:
+        value_txt = f"{row.get('count', 0)} ({row.get('pct', 0)}%)"
+        value_w = _text_width(value_txt, 6.8, bold=True)
+        pdf.text(inner_x, ry + 7, _fit_label(row.get("label", "-"), inner_w - value_w - 10, 6.8), size=6.8, bold=True, color=SLATE_600)
+        pdf.text(inner_x + inner_w, ry + 7, value_txt, size=6.8, bold=True, color=SLATE_900, align="right")
+        pdf.rounded_rect(inner_x, ry + 11, inner_w, 4.5, 2.25, fill=TRACK_GREY)
+        fill_w = inner_w * max(0.0, min(100.0, float(row.get("bar_pct", 0)))) / 100.0
+        if fill_w > 0:
+            pdf.rounded_rect(inner_x, ry + 11, max(fill_w, 4.5), 4.5, 2.25, fill=color)
+        ry += _BAR_ROW_H
+
+
+def _tile_rows(count, cols):
+    return max(1, int(math.ceil(count / float(cols))))
+
+
+def _tile_card_height(rows, cols):
+    n = _tile_rows(len(rows), cols)
+    return _CARD_HEAD + n * _TILE_H + (n - 1) * _TILE_GAP + _CARD_PAD
+
+
+def _tile_card(pdf, x, y, w, h, title, rows, cols):
+    """Card with colored count tiles (Requests by Status / Priority)."""
+    pdf.rounded_rect(x, y, w, h, 7, fill=WHITE, stroke=SLATE_200, width=0.7)
+    pdf.text(x + _CARD_PAD, y + 18, title, size=8.5, bold=True, color=SLATE_900)
+    inner_w = w - 2 * _CARD_PAD
+    tile_w = (inner_w - (cols - 1) * _TILE_GAP) / float(cols)
+    for i, row in enumerate(rows):
+        bg, border, fg = TILE_STYLES.get(row["label"], (SLATE_50, SLATE_200, SLATE_900))
+        tx = x + _CARD_PAD + (i % cols) * (tile_w + _TILE_GAP)
+        ty = y + _CARD_HEAD + (i // cols) * (_TILE_H + _TILE_GAP)
+        center = tx + tile_w / 2.0
+        pdf.rounded_rect(tx, ty, tile_w, _TILE_H, 6, fill=bg, stroke=border, width=0.7)
+        pdf.text(center, ty + 16, str(row["count"]), size=12, bold=True, color=fg, align="center")
+        pdf.text(center, ty + 27, row["label"], size=6.8, bold=True, color=fg, align="center")
+        pdf.text(center, ty + 36, f"{row['pct']}%", size=6, color=fg, align="center")
+
+
+def _card_pair(pdf, left, right):
+    """Draws two cards side by side at the same height, starting a new page when they do not fit."""
+    usable_w = pdf.width - 2 * pdf.margin
+    gap = 10
+    half_w = (usable_w - gap) / 2.0
+    h = max(left[0], right[0])
+    if pdf.y + h > pdf.height - 40:
+        pdf.new_page()
+    left[1](pdf.margin, pdf.y, half_w, h)
+    right[1](pdf.margin + half_w + gap, pdf.y, half_w, h)
+    pdf.y += h + gap
+
+
+def _staff_workload_card(pdf, staff):
+    """Technician Workload Summary table inside a card, continuing on new pages if needed."""
+    usable_w = pdf.width - 2 * pdf.margin
+    x = pdf.margin
+    cols = [("Technician", 0.36, "left"), ("Total Assigned", 0.16, "left"), ("In Progress", 0.16, "left"),
+            ("Completed", 0.16, "left"), ("Completion Rate", 0.16, "right")]
+    row_h, head_h = 20.0, 22.0
+    purple = (0.494, 0.133, 0.808)
+    emerald_700 = (0.016, 0.471, 0.341)
+    remaining = list(staff)
+    first = True
+    while True:
+        space = pdf.height - 40 - pdf.y - (_CARD_HEAD + head_h + _CARD_PAD)
+        fit = max(1, int(space // row_h))
+        if space < row_h:
+            pdf.new_page()
+            continue
+        chunk, remaining = remaining[:fit], remaining[fit:]
+        body_rows = max(1, len(chunk))
+        h = _CARD_HEAD + head_h + body_rows * row_h + 6
+        y = pdf.y
+        pdf.rounded_rect(x, y, usable_w, h, 7, fill=WHITE, stroke=SLATE_200, width=0.7)
+        title = "Technician Workload Summary" + ("" if first else " (cont.)")
+        pdf.text(x + _CARD_PAD, y + 18, title, size=8.5, bold=True, color=SLATE_900)
+        pdf.text(x + usable_w - _CARD_PAD, y + 17, "Assigned vs Resolved", size=6.2, color=SLATE_400, align="right")
+        hy = y + _CARD_HEAD
+        pdf.rect(x + 0.7, hy, usable_w - 1.4, head_h, fill=SLATE_50)
+        pdf.line(x, hy, x + usable_w, hy, color=SLATE_200, width=0.6)
+        pdf.line(x, hy + head_h, x + usable_w, hy + head_h, color=SLATE_200, width=0.6)
+        cx = x + _CARD_PAD
+        col_x = []
+        for name, frac, align in cols:
+            cw = (usable_w - 2 * _CARD_PAD) * frac
+            col_x.append((cx, cw, align))
+            label = name.upper()
+            # Capital letters are wider than text()'s width estimate, so right-align manually.
+            tx = cx + cw - len(label) * 6.3 * 0.68 if align == "right" else cx
+            pdf.text(tx, hy + 14, label, size=6.3, bold=True, color=SLATE_600)
+            cx += cw
+        ry = hy + head_h
+        if not chunk:
+            pdf.text(x + usable_w / 2.0, ry + 13, "No technician assignments in this period.", size=7, color=SLATE_400, align="center")
+        for i, s in enumerate(chunk):
+            if i > 0:
+                pdf.line(x + _CARD_PAD, ry, x + usable_w - _CARD_PAD, ry, color=TRACK_GREY, width=0.5)
+            values = [
+                (s["staff_name"], SLATE_900, True),
+                (str(s["assigned_total"]), SLATE_600, True),
+                (str(s["in_progress"]), purple, True),
+                (str(s["completed"]), emerald_700, True),
+                (f"{s['completion_rate']}%", UC_BLUE, True),
+            ]
+            for (cx, cw, align), (val, color, bold) in zip(col_x, values):
+                tx = cx + cw if align == "right" else cx
+                pdf.text(tx, ry + 13, _fit_label(val, cw - 6, 7.2), size=7.2, bold=bold, color=color, align=align)
+            ry += row_h
+        pdf.y = y + h + 10
+        first = False
+        if not remaining:
+            break
+        pdf.new_page()
+
+
 def build_summary_pdf(payload):
-    """Render Portrait A4 PDF for the Summary Analytics report."""
+    """Render Portrait A4 PDF for the Summary Analytics report (same cards as the Summary tab)."""
     pdf = _PdfCanvas(width=595.0, height=842.0, margin=32.0)
     kpis = payload["kpis"]
     summary = payload["summary"]
@@ -483,30 +637,24 @@ def build_summary_pdf(payload):
         {"label": "Active Backlog", "value": kpis["active_backlog"], "sub": "Open work orders", "accent": ROSE, "bg": ROSE_BG},
     ])
 
-    pdf.draw_bar_breakdown("Requests by Category", summary["by_category"])
-    pdf.draw_bar_breakdown("Requests by Status", summary["by_status"])
-    pdf.draw_bar_breakdown("Requests by Priority", summary["by_priority"])
-    pdf.draw_bar_breakdown("Requests by Building", summary["by_building"])
-    pdf.draw_bar_breakdown("Requests by Department", summary["by_department"], max_rows=8)
-    pdf.draw_bar_breakdown("Requests by Day (Recent)", summary["by_day"], max_rows=12)
+    def bars(title, note, rows, color):
+        return (_bar_list_height(rows),
+                lambda x, y, w, h: _bar_list_card(pdf, x, y, w, h, title, note, rows, color))
 
-    pdf.draw_section_title("Technician Workload Summary")
-    staff_rows = [
-        [
-            s["staff_name"],
-            str(s["assigned_total"]),
-            str(s["in_progress"]),
-            str(s["completed"]),
-            f"{s['completion_rate']:.1f}%",
-        ]
-        for s in summary["by_staff"]
-    ]
-    pdf.draw_table(
-        ["Technician", "Assigned", "In Progress", "Completed", "Completion Rate"],
-        [190, 75, 85, 85, 95],
-        staff_rows,
-        font_size=8.0,
-    )
+    def tiles(title, rows, cols):
+        return (_tile_card_height(rows, cols),
+                lambda x, y, w, h: _tile_card(pdf, x, y, w, h, title, rows, cols))
+
+    _card_pair(pdf,
+               bars("Requests by Day", "Sorted by latest", summary["by_day"][:12], UC_BLUE),
+               bars("Requests by Category", "Volume & Share", summary["by_category"], BAR_UC_BLUE_700))
+    _card_pair(pdf,
+               bars("Requests by Building", "", summary["by_building"], EMERALD),
+               bars("Requests by Department", "", summary["by_department"][:8], UC_GOLD))
+    _card_pair(pdf,
+               tiles("Requests by Status", summary["by_status"], 3),
+               tiles("Requests by Priority", summary["by_priority"], 4))
+    _staff_workload_card(pdf, summary["by_staff"])
     return pdf.finalize()
 
 
