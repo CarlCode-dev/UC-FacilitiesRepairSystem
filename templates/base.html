@@ -160,26 +160,10 @@
     </main>
 
     <!-- Footer -->
-    <footer class="bg-white border-t border-slate-200 mt-16 py-8">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center sm:text-left flex flex-col sm:flex-row justify-between items-center gap-4">
-            <div class="flex items-center gap-3">
-                <img src="{{ url_for('static', filename='images/uc-logo.png') }}" 
-                     alt="UC Logo" 
-                     class="w-10 h-10 object-contain drop-shadow-sm"
-                     onerror="this.onerror=null; this.src='/uc-logo.png';">
-                <div>
-                    <p class="text-sm font-bold text-ucblue-900">Repair Request and Tracking System for UC Main Facilities</p>
-                    <p class="text-xs text-slate-500 mt-0.5">Database Management System • {{ db_label }}</p>
-                </div>
-            </div>
-            <div class="flex items-center gap-4 text-xs font-medium text-slate-500">
-                <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-circle text-emerald-500 text-[8px]"></i> System Online</span>
-                <span class="text-slate-300">|</span>
-                <span>University of Cebu Main Campus</span>
-            </div>
-        </div>
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
-            &copy; 2026 FixFlow. Designed and built by <span class="font-bold text-ucblue-900">@DignosCarlito</span>. All rights reserved.
+    <footer class="bg-white border-t border-slate-200 mt-16 py-6">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-500 space-y-1">
+            <p>Repair Request and Tracking System for UC Main Facilities &middot; {{ db_label }}</p>
+            <p>&copy; 2026 FixFlow. Designed and built by <span class="font-bold text-ucblue-900">@DignosCarlito</span>. All rights reserved.</p>
         </div>
     </footer>
 
