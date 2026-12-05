@@ -165,12 +165,13 @@
                     <button type="button" onclick="toggleTheme()" id="theme-toggle"
                             class="w-9 h-9 flex-shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:text-ucblue-900 hover:bg-slate-100 transition-colors"
                             title="Switch light / dark theme" aria-label="Switch light or dark theme">
-                        <svg class="theme-icon-moon w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+                        <svg class="theme-icon-moon w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z"/>
                         </svg>
-                        <svg class="theme-icon-sun w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                            <circle cx="12" cy="12" r="4.5"/>
-                            <path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>
+                        <!-- Thin sun: a circle with 12 short, separate rays -->
+                        <svg class="theme-icon-sun w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="5.2"/>
+                            <path d="M20.3 12h2.3M19.19 16.15l1.99 1.15M16.15 19.19l1.15 1.99M12 20.3v2.3M7.85 19.19L6.7 21.18M4.81 16.15L2.82 17.3M3.7 12H1.4M4.81 7.85L2.82 6.7M7.85 4.81L6.7 2.82M12 3.7V1.4M16.15 4.81l1.15-1.99M19.19 7.85l1.99-1.15"/>
                         </svg>
                     </button>
                 </div>
