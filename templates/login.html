@@ -2,58 +2,112 @@
 
 {% block title %}Log in | UC Main Facilities{% endblock %}
 
+{# The campus phone/hours bar is useful inside the app, not on the login page. #}
+{% block topbar %}{% endblock %}
+{% block main_class %}flex items-center{% endblock %}
+
 {% block content %}
-<section class="max-w-md mx-auto px-4 py-16">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
-        <h1 class="text-2xl font-black text-ucblue-900">Log in to FixFlow</h1>
-        <p class="text-xs text-slate-500 mt-1">Sign in with your UC email to report a repair or check on one you sent.</p>
+<section class="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
 
-        {% if error %}
-        <p class="mt-4 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2" role="alert">{{ error }}</p>
-        {% endif %}
+        <!-- What FixFlow is (for first-time visitors) -->
+        <div class="lg:col-span-6 order-1">
+            <p class="text-xs font-bold uppercase tracking-[0.14em] text-ucgold-600">University of Cebu · Main Campus</p>
+            <h1 class="mt-2 text-3xl sm:text-4xl font-black tracking-tight text-ucblue-900 leading-tight">
+                Facility repairs, reported and tracked in one place.
+            </h1>
+            <p class="mt-3 text-[15px] text-slate-600 leading-relaxed max-w-xl">
+                Faculty report broken equipment in a room, the Physical Plant office assigns a technician,
+                and everyone can follow the repair until it's done.
+            </p>
 
-        <form method="post" id="login-form" class="space-y-4 mt-6">
-            <div>
-                <label for="login-email" class="block text-xs font-bold text-slate-700 mb-1">Email</label>
-                <input type="email" id="login-email" name="email" required autocomplete="username" value="{{ email or '' }}"
-                       {% if not email %}autofocus{% endif %}
-                       class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 outline-none focus:ring-2 focus:ring-ucblue-600">
-            </div>
-            <div>
-                <label for="login-password" class="block text-xs font-bold text-slate-700 mb-1">Password</label>
-                <div class="relative">
-                    <input type="password" id="login-password" name="password" required autocomplete="current-password"
-                           {% if email %}autofocus{% endif %}
-                           class="w-full pl-3.5 pr-16 py-2 text-sm rounded-lg border border-slate-300 outline-none focus:ring-2 focus:ring-ucblue-600">
-                    <button type="button" id="toggle-password" onclick="togglePassword()" aria-controls="login-password" aria-pressed="false"
-                            class="absolute inset-y-0 right-0 px-3 text-xs font-bold text-slate-500 hover:text-ucblue-900">Show</button>
+            <ul class="mt-7 space-y-4 max-w-xl hidden sm:block">
+                <li class="flex gap-3">
+                    <span class="mt-1.5 w-2 h-2 rounded-full bg-ucgold-500 flex-shrink-0"></span>
+                    <div>
+                        <p class="text-sm font-bold text-slate-900">Submit and track tickets</p>
+                        <p class="text-sm text-slate-600">Report a problem with a photo, then follow it from Pending to Completed. Lost the ticket number? My Tickets lists them all.</p>
+                    </div>
+                </li>
+                <li class="flex gap-3">
+                    <span class="mt-1.5 w-2 h-2 rounded-full bg-ucgold-500 flex-shrink-0"></span>
+                    <div>
+                        <p class="text-sm font-bold text-slate-900">Dispatch technicians</p>
+                        <p class="text-sm text-slate-600">Admins assign each request to a technician and see everyone's workload.</p>
+                    </div>
+                </li>
+                <li class="flex gap-3">
+                    <span class="mt-1.5 w-2 h-2 rounded-full bg-ucgold-500 flex-shrink-0"></span>
+                    <div>
+                        <p class="text-sm font-bold text-slate-900">Reports with charts</p>
+                        <p class="text-sm text-slate-600">Requests by day, category, building and status, exportable to PDF and CSV.</p>
+                    </div>
+                </li>
+            </ul>
+
+            <p class="mt-7 text-xs text-slate-500 hidden sm:block">
+                Built with Flask · {{ 'PostgreSQL on Supabase' if 'Supabase' in db_label else 'Microsoft SQL Server' }} · Tailwind CSS · Chart.js
+            </p>
+        </div>
+
+        <!-- Sign in -->
+        <div class="lg:col-span-6 order-2 w-full max-w-lg lg:ml-auto">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
+                <h2 class="text-xl font-black text-ucblue-900">Try the demo</h2>
+                <p class="text-sm text-slate-600 mt-1">One click logs you in with a sample account.</p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                    <button type="button" onclick="demoLogin('rsantos@uc.edu.ph', 'Admin123')"
+                            class="text-left px-4 py-3.5 rounded-xl bg-ucblue-900 hover:bg-ucblue-800 text-white transition-colors">
+                        <span class="block text-sm font-bold">Log in as Admin</span>
+                        <span class="block text-xs text-blue-100 mt-0.5">Dispatch, reports, accounts</span>
+                    </button>
+                    <button type="button" onclick="demoLogin('amercado@uc.edu.ph', 'Faculty123')"
+                            class="text-left px-4 py-3.5 rounded-xl border-2 border-ucblue-900 text-ucblue-900 hover:bg-blue-50 transition-colors">
+                        <span class="block text-sm font-bold">Log in as Faculty</span>
+                        <span class="block text-xs text-slate-600 mt-0.5">Submit and track repairs</span>
+                    </button>
                 </div>
-            </div>
-            <button type="submit" class="w-full bg-ucblue-900 hover:bg-ucblue-800 text-white font-bold text-sm py-2.5 rounded-xl">Log in</button>
-        </form>
 
-        <p class="mt-3 text-[11px] text-slate-500">
-            No account or forgot your password? Accounts are managed by Facilities Administration (Local 114).
-        </p>
+                {% if not demo_mode %}
+                <div class="mt-3 text-xs text-slate-600 space-y-0.5">
+                    <p>Admin: <span class="font-mono text-slate-800">rsantos@uc.edu.ph</span> / <span class="font-mono text-slate-800">Admin123</span></p>
+                    <p>Faculty: <span class="font-mono text-slate-800">amercado@uc.edu.ph</span> / <span class="font-mono text-slate-800">Faculty123</span></p>
+                </div>
+                {% endif %}
 
-        <div class="mt-6 pt-5 border-t border-slate-200">
-            <p class="text-xs font-bold text-slate-700">Try the demo</p>
-            <p class="text-[11px] text-slate-500 mt-0.5">One click logs you in with a sample account.</p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
-                <button type="button" onclick="demoLogin('rsantos@uc.edu.ph', 'Admin123')"
-                        class="text-left px-3 py-2.5 rounded-lg border border-slate-200 hover:border-ucblue-300 hover:bg-blue-50/50 transition-colors">
-                    <span class="block text-xs font-bold text-ucblue-900">Admin</span>
-                    <span class="block text-[11px] text-slate-500">Dispatch, reports, accounts</span>
-                </button>
-                <button type="button" onclick="demoLogin('amercado@uc.edu.ph', 'Faculty123')"
-                        class="text-left px-3 py-2.5 rounded-lg border border-slate-200 hover:border-ucblue-300 hover:bg-blue-50/50 transition-colors">
-                    <span class="block text-xs font-bold text-ucblue-900">Faculty</span>
-                    <span class="block text-[11px] text-slate-500">Submit and track repairs</span>
-                </button>
-            </div>
-            <div class="mt-3 text-[11px] text-slate-500 space-y-0.5">
-                <p>Admin: <span class="font-mono text-slate-700">rsantos@uc.edu.ph</span> / <span class="font-mono text-slate-700">Admin123</span></p>
-                <p>Faculty: <span class="font-mono text-slate-700">amercado@uc.edu.ph</span> / <span class="font-mono text-slate-700">Faculty123</span></p>
+                <div class="flex items-center gap-3 my-6" aria-hidden="true">
+                    <span class="h-px flex-1 bg-slate-200"></span>
+                    <span class="text-xs font-semibold text-slate-500">or sign in with your account</span>
+                    <span class="h-px flex-1 bg-slate-200"></span>
+                </div>
+
+                {% if error %}
+                <p class="mb-4 text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2" role="alert">{{ error }}</p>
+                {% endif %}
+
+                <form method="post" id="login-form" class="space-y-4">
+                    <div>
+                        <label for="login-email" class="block text-sm font-bold text-slate-700 mb-1">Email</label>
+                        <input type="email" id="login-email" name="email" required autocomplete="username" value="{{ email or '' }}"
+                               class="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 outline-none focus:ring-2 focus:ring-ucblue-600">
+                    </div>
+                    <div>
+                        <label for="login-password" class="block text-sm font-bold text-slate-700 mb-1">Password</label>
+                        <div class="relative">
+                            <input type="password" id="login-password" name="password" required autocomplete="current-password"
+                                   {% if email %}autofocus{% endif %}
+                                   class="w-full pl-3.5 pr-16 py-2.5 text-sm rounded-lg border border-slate-300 outline-none focus:ring-2 focus:ring-ucblue-600">
+                            <button type="button" id="toggle-password" onclick="togglePassword()" aria-controls="login-password" aria-pressed="false"
+                                    class="absolute inset-y-0 right-0 px-3 text-xs font-bold text-slate-600 hover:text-ucblue-900">Show</button>
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full bg-white hover:bg-slate-50 text-ucblue-900 border border-slate-300 font-bold text-sm py-2.5 rounded-xl transition-colors">Log in</button>
+                </form>
+
+                <p class="mt-4 text-[13px] text-slate-600 leading-relaxed">
+                    No account or forgot your password? Accounts are managed by Facilities Administration (Local 114).
+                </p>
             </div>
         </div>
     </div>
