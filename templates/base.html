@@ -5,6 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="author" content="@DignosCarlito">
     <!-- FixFlow (c) 2026 @DignosCarlito. All rights reserved. -->
+    <script>
+        // Apply the saved theme before the page paints (falls back to the system setting).
+        (function () {
+            try {
+                var saved = localStorage.getItem('fixflow-theme');
+                var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+                if (dark) document.documentElement.classList.add('dark');
+            } catch (e) {}
+        })();
+    </script>
     <title>{% block title %}Repair Request and Tracking System | UC Main Facilities{% endblock %}</title>
     <!-- Tailwind CSS (Local Offline Bundle) -->
     <script src="{{ url_for('static', filename='vendor/tailwindcss.js') }}"></script>
@@ -37,6 +47,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
     <!-- Plus Jakarta Sans Font (Local Offline Bundle) -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/plus-jakarta-sans.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme-dark.css') }}">
     <style>
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
@@ -130,6 +141,12 @@
                 </div>
 
                 <div class="flex items-center gap-2">
+                    <button type="button" onclick="toggleTheme()" id="theme-toggle"
+                            class="w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-ucblue-900 hover:bg-slate-100 transition-colors"
+                            title="Switch light / dark theme" aria-label="Switch light or dark theme">
+                        <i class="fa-solid fa-moon theme-icon-moon"></i>
+                        <i class="fa-solid fa-sun theme-icon-sun"></i>
+                    </button>
                     {% if current_user and current_user.role_name == 'Faculty' %}
                     <a href="{{ url_for('index') }}#submit-form" 
                        class="inline-flex items-center gap-2 bg-ucblue-900 hover:bg-ucblue-800 text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-lg shadow-sm hover:shadow transition-all">
@@ -169,6 +186,19 @@
 
     <!-- Global Scripts -->
     <script>
+        function isDarkTheme() {
+            return document.documentElement.classList.contains('dark');
+        }
+
+        function toggleTheme() {
+            const dark = !isDarkTheme();
+            document.documentElement.classList.toggle('dark', dark);
+            try { localStorage.setItem('fixflow-theme', dark ? 'dark' : 'light'); } catch (e) {}
+            const btn = document.getElementById('theme-toggle');
+            if (btn) btn.setAttribute('aria-pressed', String(dark));
+            // Pages with charts listen for this to redraw in the new colors.
+            document.dispatchEvent(new CustomEvent('fixflow-theme', { detail: { dark } }));
+        }
         function showToast(message, type = 'success') {
             const container = document.getElementById('toast-container');
             const toast = document.createElement('div');
