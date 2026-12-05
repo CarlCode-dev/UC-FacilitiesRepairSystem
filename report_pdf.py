@@ -4,6 +4,7 @@ Produces crisp, text-selectable vector PDFs with zero external dependencies.
 """
 
 from datetime import datetime
+import math
 import zlib
 
 
@@ -24,6 +25,21 @@ SLATE_400 = (0.580, 0.639, 0.722)
 SLATE_200 = (0.886, 0.910, 0.941)
 SLATE_50 = (0.973, 0.980, 0.988)
 WHITE = (1.0, 1.0, 1.0)
+
+# Chart colors (same as the on-screen Chart.js dashboard in templates/reports.html)
+CHART_BAR_BLUE = (0.118, 0.251, 0.686)   # #1e40af
+STATUS_COLORS = {
+    "Pending": (0.961, 0.620, 0.043),     # #f59e0b
+    "Assigned": (0.145, 0.388, 0.922),    # #2563eb
+    "In Progress": (0.576, 0.200, 0.918), # #9333ea
+    "Completed": (0.020, 0.588, 0.412),   # #059669
+    "Cancelled": (0.580, 0.639, 0.722),   # #94a3b8
+}
+
+
+def _tint(color, alpha):
+    """Color drawn at `alpha` opacity over white (PDF 1.4 base has no simple transparency)."""
+    return tuple(1.0 - alpha * (1.0 - c) for c in color)
 
 
 def _sanitize_text(value):
@@ -141,6 +157,64 @@ class _PdfCanvas:
             f"BT /{font} {size:.1f} Tf {color[0]:.3f} {color[1]:.3f} {color[2]:.3f} rg "
             f"1 0 0 1 {x:.2f} {py:.2f} Tm ({safe}) Tj ET"
         )
+
+    # --- Vector shape primitives (top-down coordinates) used by the dashboard charts ---
+
+    @staticmethod
+    def _rgb(color, op):
+        return f"{color[0]:.3f} {color[1]:.3f} {color[2]:.3f} {op}"
+
+    def path(self, segments, fill=None, stroke=None, width=1.0, close=False):
+        """
+        Draws a path. segments: ("m", x, y), ("l", x, y) or ("c", x1, y1, x2, y2, x3, y3).
+        Wrapped in q/Q so line style changes do not leak into later drawing.
+        """
+        parts = ["q", f"{width:.2f} w", "1 j 1 J"]
+        if fill is not None:
+            parts.append(self._rgb(fill, "rg"))
+        if stroke is not None:
+            parts.append(self._rgb(stroke, "RG"))
+        for seg in segments:
+            nums = seg[1:]
+            coords = " ".join(
+                f"{nums[i]:.2f} {self.height - nums[i + 1]:.2f}" for i in range(0, len(nums), 2)
+            )
+            parts.append(f"{coords} {seg[0]}")
+        if close:
+            parts.append("h")
+        if fill is not None and stroke is not None:
+            parts.append("B")
+        elif fill is not None:
+            parts.append("f")
+        else:
+            parts.append("S")
+        parts.append("Q")
+        self.cmds.append(" ".join(parts))
+
+    def circle(self, cx, cy, r, fill=None, stroke=None, width=1.0):
+        k = 0.5523 * r
+        self.path([
+            ("m", cx + r, cy),
+            ("c", cx + r, cy + k, cx + k, cy + r, cx, cy + r),
+            ("c", cx - k, cy + r, cx - r, cy + k, cx - r, cy),
+            ("c", cx - r, cy - k, cx - k, cy - r, cx, cy - r),
+            ("c", cx + k, cy - r, cx + r, cy - k, cx + r, cy),
+        ], fill=fill, stroke=stroke, width=width, close=True)
+
+    def rounded_rect(self, x, y, w, h, r, fill=None, stroke=None, width=0.7):
+        r = max(0.0, min(r, w / 2.0, h / 2.0))
+        k = 0.5523 * r
+        self.path([
+            ("m", x + r, y),
+            ("l", x + w - r, y),
+            ("c", x + w - r + k, y, x + w, y + r - k, x + w, y + r),
+            ("l", x + w, y + h - r),
+            ("c", x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h),
+            ("l", x + r, y + h),
+            ("c", x + r - k, y + h, x, y + h - r + k, x, y + h - r),
+            ("l", x, y + r),
+            ("c", x, y + r - k, x + r - k, y, x + r, y),
+        ], fill=fill, stroke=stroke, width=width, close=True)
 
     def draw_header_banner(self, title, subtitle, date_label):
         usable_w = self.width - (2 * self.margin)
@@ -436,8 +510,227 @@ def build_summary_pdf(payload):
     return pdf.finalize()
 
 
+# ==============================================================================
+# DASHBOARD CHARTS (vector drawings that mirror the on-screen Chart.js charts)
+# ==============================================================================
+
+def _text_width(text, size, bold=False):
+    return len(_sanitize_text(text)) * size * (0.54 if bold else 0.49)
+
+
+def _fit_label(text, max_width, size):
+    text = _sanitize_text(text)
+    while text and _text_width(text, size) > max_width:
+        text = text[:-2] + "." if len(text) > 3 else text[:-1]
+    return text
+
+
+def _nice_scale(max_value, target_ticks=6):
+    """Returns (axis_top, step) with whole-number steps, like Chart.js integer axes."""
+    if max_value <= 0:
+        return 1, 1
+    raw = max_value / float(target_ticks)
+    magnitude = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1
+    step = magnitude
+    for m in (1, 2, 5, 10):
+        step = m * magnitude
+        if step >= raw:
+            break
+    step = max(1, int(round(step)))
+    top = int(math.ceil(max_value / float(step)) * step)
+    return max(top, step), step
+
+
+def _chart_card(pdf, x, y, w, h, title, note):
+    """White rounded card with a title and a small grey note, like the dashboard tiles."""
+    pdf.rounded_rect(x, y, w, h, 7, fill=WHITE, stroke=SLATE_200, width=0.7)
+    pdf.text(x + 12, y + 17, title, size=8.5, bold=True, color=SLATE_900)
+    if note:
+        pdf.text(x + w - 12, y + 16, note, size=6.2, color=SLATE_400, align="right")
+    return x + 12, y + 28, w - 24, h - 38
+
+
+def _draw_y_axis(pdf, px, py, pw, ph, top, step):
+    tick = 0
+    while tick <= top:
+        ty = py + ph - (tick / float(top)) * ph
+        pdf.line(px, ty, px + pw, ty, color=SLATE_200, width=0.4)
+        pdf.text(px - 4, ty + 2, str(tick), size=5.8, color=SLATE_600, align="right")
+        tick += step
+
+
+def _line_chart(pdf, box, labels, values, color):
+    """Smoothed line chart with a shaded area and point markers (Chart.js tension 0.25)."""
+    x, y, w, h = box
+    px, py, pw, ph = x + 16, y + 4, w - 22, h - 18
+    n = len(values)
+    top, step = _nice_scale(max(values) if values else 0)
+    _draw_y_axis(pdf, px, py, pw, ph, top, step)
+
+    if n == 0:
+        return
+    xs = [px + (i * pw / float(n - 1) if n > 1 else pw / 2.0) for i in range(n)]
+    ys = [py + ph - (v / float(top)) * ph for v in values]
+
+    for i, lx in enumerate(xs):
+        pdf.line(lx, py, lx, py + ph, color=SLATE_50, width=0.4)
+        pdf.text(lx, py + ph + 9, labels[i], size=5.2, color=SLATE_600, align="center")
+    pdf.line(px, py + ph, px + pw, py + ph, color=SLATE_400, width=0.5)
+
+    # Bezier control points (Chart.js splineCurve), clamped to the plot area
+    tension = 0.25
+    ctrl = []
+    for i in range(n):
+        prev_pt = (xs[i - 1], ys[i - 1]) if i > 0 else (xs[i], ys[i])
+        next_pt = (xs[i + 1], ys[i + 1]) if i < n - 1 else (xs[i], ys[i])
+        d01 = math.hypot(xs[i] - prev_pt[0], ys[i] - prev_pt[1])
+        d12 = math.hypot(next_pt[0] - xs[i], next_pt[1] - ys[i])
+        s01 = d01 / (d01 + d12) if (d01 + d12) else 0.0
+        s12 = d12 / (d01 + d12) if (d01 + d12) else 0.0
+        dx, dy = next_pt[0] - prev_pt[0], next_pt[1] - prev_pt[1]
+        clamp = lambda v: min(max(v, py), py + ph)
+        ctrl.append((
+            (xs[i] - tension * s01 * dx, clamp(ys[i] - tension * s01 * dy)),
+            (xs[i] + tension * s12 * dx, clamp(ys[i] + tension * s12 * dy)),
+        ))
+
+    curve = [("m", xs[0], ys[0])]
+    for i in range(n - 1):
+        c1 = ctrl[i][1]
+        c2 = ctrl[i + 1][0]
+        curve.append(("c", c1[0], c1[1], c2[0], c2[1], xs[i + 1], ys[i + 1]))
+
+    area = curve + [("l", xs[-1], py + ph), ("l", xs[0], py + ph)]
+    pdf.path(area, fill=_tint(color, 0.12), close=True)
+    pdf.path(curve, stroke=color, width=1.3)
+    for lx, ly in zip(xs, ys):
+        pdf.circle(lx, ly, 1.9, fill=WHITE, stroke=color, width=0.8)
+
+
+def _hbar_chart(pdf, box, labels, values, color):
+    """Horizontal bar chart (Requests by Category)."""
+    x, y, w, h = box
+    label_w = min(95.0, w * 0.36)
+    px, py, pw, ph = x + label_w, y + 2, w - label_w - 6, h - 14
+    top, step = _nice_scale(max(values) if values else 0)
+
+    tick = 0
+    while tick <= top:
+        tx = px + (tick / float(top)) * pw
+        pdf.line(tx, py, tx, py + ph, color=SLATE_200, width=0.4)
+        pdf.text(tx, py + ph + 9, str(tick), size=5.8, color=SLATE_600, align="center")
+        tick += step
+
+    if not values:
+        pdf.text(px + pw / 2.0, py + ph / 2.0, "No data", size=8, color=SLATE_400, align="center")
+        return
+
+    n = len(values)
+    slot = ph / float(n)
+    bar_h = min(18.0, slot * 0.72)
+    for i, (label, value) in enumerate(zip(labels, values)):
+        cy = py + slot * i + slot / 2.0
+        pdf.text(px - 8, cy + 2, _fit_label(label, label_w - 14, 6.3), size=6.3, color=SLATE_900, align="right")
+        bw = (value / float(top)) * pw
+        if bw > 0:
+            pdf.rounded_rect(px, cy - bar_h / 2.0, bw, bar_h, 2.0, fill=color)
+
+
+def _donut_chart(pdf, box, rows, colors):
+    """Donut chart with legend (Ticket Status Breakdown), drawn clockwise from 12 o'clock."""
+    x, y, w, h = box
+    total = sum(r["count"] for r in rows)
+    r_out = min(h / 2.0 - 4, w * 0.27)
+    r_in = r_out * 0.52
+    cx, cy = x + w * 0.38, y + h / 2.0
+
+    def point(r, a):
+        return cx + r * math.sin(a), cy - r * math.cos(a)
+
+    def arc(r, a0, a1):
+        segs = []
+        pieces = max(1, int(math.ceil(abs(a1 - a0) / (math.pi / 2))))
+        delta = (a1 - a0) / pieces
+        for p in range(pieces):
+            s, e = a0 + p * delta, a0 + (p + 1) * delta
+            k = 4.0 / 3.0 * math.tan((e - s) / 4.0) * r
+            sx, sy = point(r, s)
+            ex, ey = point(r, e)
+            segs.append(("c",
+                         sx + k * math.cos(s), sy + k * math.sin(s),
+                         ex - k * math.cos(e), ey - k * math.sin(e),
+                         ex, ey))
+        return segs
+
+    if total <= 0:
+        pdf.circle(cx, cy, r_out, fill=SLATE_200)
+        pdf.circle(cx, cy, r_in, fill=WHITE)
+        pdf.text(cx, cy + 3, "No data", size=7, color=SLATE_400, align="center")
+    else:
+        angle = 0.0
+        for r in rows:
+            if r["count"] <= 0:
+                continue
+            sweep = 2 * math.pi * r["count"] / float(total)
+            a0, a1 = angle, angle + sweep
+            start_out = point(r_out, a0)
+            end_in = point(r_in, a1)
+            segs = [("m", start_out[0], start_out[1])] + arc(r_out, a0, a1)
+            segs += [("l", end_in[0], end_in[1])] + arc(r_in, a1, a0)
+            pdf.path(segs, fill=colors.get(r["label"], SLATE_400), stroke=WHITE, width=1.2, close=True)
+            angle = a1
+
+    lx = x + w * 0.70
+    ly = cy - (len(rows) * 12) / 2.0
+    for i, r in enumerate(rows):
+        row_y = ly + i * 12
+        pdf.rect(lx, row_y, 14, 5.5, fill=colors.get(r["label"], SLATE_400))
+        pdf.text(lx + 18, row_y + 5, f"{r['label']} ({r['count']})", size=6.3, color=SLATE_900)
+
+
+def _grouped_bar_chart(pdf, box, groups, series):
+    """Vertical grouped bars (Technician Assignment vs Completion). series = [(name, color, values)]."""
+    x, y, w, h = box
+
+    # Legend, centered on top
+    legend_items = [(name, color) for name, color, _ in series]
+    legend_w = sum(18 + _text_width(name, 6.5) + 12 for name, _ in legend_items)
+    lx = x + (w - legend_w) / 2.0
+    for name, color in legend_items:
+        pdf.rect(lx, y + 1, 14, 6, fill=color)
+        pdf.text(lx + 18, y + 6.5, name, size=6.5, color=SLATE_600)
+        lx += 18 + _text_width(name, 6.5) + 12
+
+    px, py, pw, ph = x + 16, y + 16, w - 20, h - 30
+    all_values = [v for _, _, vals in series for v in vals]
+    top, step = _nice_scale(max(all_values) if all_values else 0)
+    _draw_y_axis(pdf, px, py, pw, ph, top, step)
+    pdf.line(px, py + ph, px + pw, py + ph, color=SLATE_400, width=0.5)
+
+    if not groups:
+        pdf.text(px + pw / 2.0, py + ph / 2.0, "No technician assignments in this period", size=8, color=SLATE_400, align="center")
+        return
+
+    slot = pw / float(len(groups))
+    inner = slot * 0.72
+    bar_w = inner / float(len(series))
+    for g, name in enumerate(groups):
+        gx = px + slot * g + (slot - inner) / 2.0
+        if g > 0:
+            sep_x = px + slot * g
+            pdf.line(sep_x, py, sep_x, py + ph, color=SLATE_50, width=0.4)
+        for s, (_, color, vals) in enumerate(series):
+            bh = (vals[g] / float(top)) * ph
+            if bh > 0:
+                pdf.rect(gx + s * bar_w + 1.5, py + ph - bh, bar_w - 3, bh, fill=color)
+        pdf.text(px + slot * g + slot / 2.0, py + ph + 9, _fit_label(name, slot - 6, 6.3), size=6.3, color=SLATE_900, align="center")
+
+
 def build_dashboard_pdf(payload):
-    """Render Portrait A4 PDF for the Dashboard / Statistical Report."""
+    """
+    Render Portrait A4 PDF for the Dashboard / Statistical Report.
+    Page 1 mirrors the on-screen dashboard charts; page 2 holds the exact numbers as tables.
+    """
     pdf = _PdfCanvas(width=595.0, height=842.0, margin=32.0)
     kpis = payload["kpis"]
     summary = payload["summary"]
@@ -449,13 +742,48 @@ def build_dashboard_pdf(payload):
         payload["period_label"],
     )
     pdf.draw_kpi_strip([
-        {"label": "Total Requests", "value": kpis["total_requests"], "sub": f"Urgent: {kpis['urgent_count']}", "accent": UC_BLUE, "bg": UC_BLUE_LIGHT},
-        {"label": "Completion Rate", "value": f"{kpis['completion_rate']:.1f}%", "sub": f"{kpis['completed_count']} completed", "accent": EMERALD, "bg": EMERALD_BG},
-        {"label": "Avg Resolution", "value": kpis["avg_resolution_label"], "sub": "Completed tickets", "accent": AMBER, "bg": AMBER_BG},
-        {"label": "Open Backlog", "value": kpis["active_backlog"], "sub": f"Recurring: {kpis['recurring_count']}", "accent": ROSE, "bg": ROSE_BG},
+        {"label": "Total Requests", "value": kpis["total_requests"], "sub": f"{kpis['urgent_count']} urgent tickets", "accent": UC_BLUE, "bg": UC_BLUE_LIGHT},
+        {"label": "Completion Rate", "value": f"{kpis['completion_rate']:.1f}%", "sub": f"{kpis['completed_count']} resolved", "accent": EMERALD, "bg": EMERALD_BG},
+        {"label": "Avg Resolution Time", "value": kpis["avg_resolution_label"], "sub": "Submit to completion", "accent": AMBER, "bg": AMBER_BG},
+        {"label": "Open Backlog", "value": kpis["active_backlog"], "sub": f"{kpis['recurring_count']} recurring issues", "accent": ROSE, "bg": ROSE_BG},
     ])
 
-    # Monthly trend table + visual mini-bars
+    usable_w = pdf.width - 2 * pdf.margin
+    gap = 10
+    half_w = (usable_w - gap) / 2.0
+    left_x = pdf.margin
+    right_x = pdf.margin + half_w + gap
+    row_h = 190
+    month_labels = [m["label"] for m in monthly]
+
+    # Row 1: monthly submitted / completed line charts
+    top_y = pdf.y
+    box = _chart_card(pdf, left_x, top_y, half_w, row_h, "Monthly Requests Submitted", "Last 12 months")
+    _line_chart(pdf, box, month_labels, [m["submitted"] for m in monthly], UC_BLUE)
+    box = _chart_card(pdf, right_x, top_y, half_w, row_h, "Monthly Completed Repairs", "Last 12 months")
+    _line_chart(pdf, box, month_labels, [m["completed"] for m in monthly], EMERALD)
+
+    # Row 2: category bars / status donut
+    top_y += row_h + gap
+    categories = [r for r in summary["by_category"] if r.get("count", 0) > 0][:6]
+    box = _chart_card(pdf, left_x, top_y, half_w, row_h, "Requests by Category", "Distribution")
+    _hbar_chart(pdf, box, [r["label"] for r in categories], [r["count"] for r in categories], CHART_BAR_BLUE)
+    box = _chart_card(pdf, right_x, top_y, half_w, row_h, "Ticket Status Breakdown", "Current distribution")
+    _donut_chart(pdf, box, summary["by_status"], STATUS_COLORS)
+
+    # Row 3: technician grouped bars (full width)
+    top_y += row_h + gap
+    staff = summary["by_staff"][:8]
+    box = _chart_card(pdf, left_x, top_y, usable_w, 214, "Technician Assignment vs Completion", "Active staff workload")
+    _grouped_bar_chart(
+        pdf, box,
+        [s["staff_name"] for s in staff],
+        [("Assigned", UC_BLUE, [s["assigned_total"] for s in staff]),
+         ("Completed", EMERALD, [s["completed"] for s in staff])],
+    )
+
+    # Page 2: the exact figures behind the charts
+    pdf.new_page()
     pdf.draw_section_title("Monthly Requests & Completion Trend (12 Months)")
     monthly_rows = [
         [
