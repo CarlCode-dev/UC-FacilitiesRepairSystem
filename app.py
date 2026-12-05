@@ -301,7 +301,8 @@ def api_submit_request():
         "contact_no": data.get("contact_no", "").strip(),
         "department_id": data.get("department_id", 1),
         "employment_type": data.get("employment_type", "").strip(),
-        "user_id": logged_in.get("user_id")
+        # Faculty always file under their own account; Admins may file on behalf of someone.
+        "owner_user_id": None if logged_in.get("role_name") == "Admin" else logged_in.get("user_id")
     }
 
     location_id = resolve_location_id(data)
@@ -368,14 +369,31 @@ def resolve_location_id(data):
     return location_id or 1
 
 
+def _ticket_owner_scope():
+    """None for Admins (may see every ticket); otherwise the logged-in user's own user_id."""
+    user = session.get("user") or {}
+    return None if user.get("role_name") == "Admin" else user.get("user_id")
+
+
+@app.route('/api/my-tickets', methods=['GET'])
+@login_required('Faculty', 'Admin')
+def api_my_tickets():
+    """Lists every ticket the logged-in user filed, so nobody needs to remember a ticket number."""
+    try:
+        user = session.get("user") or {}
+        return jsonify({"success": True, "requests": db.get_requests_for_user(user.get("user_id"))})
+    except Exception as e:
+        return jsonify({"success": False, "message": f"Query error: {str(e)}"}), 500
+
+
 @app.route('/api/track/<query>', methods=['GET'])
 @login_required('Faculty', 'Admin')
 def api_track_request(query):
-    """Queries SQL Server FixFlowDB by request_id (e.g. 1) or school_id_no."""
+    """Queries FixFlowDB by request_id (e.g. 1) or school_id_no. Faculty only see their own tickets."""
     try:
-        matches = db.get_requests_by_query(query)
+        matches = db.get_requests_by_query(query, owner_user_id=_ticket_owner_scope())
         if not matches:
-            return jsonify({"success": False, "message": f"No ticket found matching '{query}' in FixFlowDB."}), 404
+            return jsonify({"success": False, "message": f"No ticket of yours matches '{query}'. Use 'My Tickets' to see all your requests."}), 404
 
         return jsonify({
             "success": True,
@@ -394,6 +412,10 @@ def api_update_request():
         request_id = int(data.get("request_id"))
     except (TypeError, ValueError):
         return jsonify({"success": False, "message": "A valid request ID is required."}), 400
+
+    owner_scope = _ticket_owner_scope()
+    if owner_scope is not None and db.get_request_owner(request_id) != owner_scope:
+        return jsonify({"success": False, "message": "You can only edit your own tickets."}), 403
 
     reporter_info = {
         "first_name": data.get("first_name", "").strip(),
@@ -425,7 +447,9 @@ def api_update_request():
         return jsonify({"success": False, "message": "Problem label and detailed description are required."}), 400
 
     try:
-        updated, error = db.update_pending_request(request_id, reporter_info, request_info)
+        # Faculty editing their own ticket only change the ticket, not their account profile.
+        profile_changes = reporter_info if owner_scope is None else None
+        updated, error = db.update_pending_request(request_id, profile_changes, request_info)
         if error:
             status_code = 404 if error == "Ticket not found." else 403
             return jsonify({"success": False, "message": error}), status_code

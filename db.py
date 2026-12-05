@@ -685,11 +685,19 @@ def get_request_by_id(query_str):
     conn.close()
     return res
 
-def get_requests_by_query(query_str):
-    """Returns matching tickets: one by request_id, or all tickets for a school ID."""
+def get_requests_by_query(query_str, owner_user_id=None):
+    """
+    Returns matching tickets: one by request_id, or all tickets for a school ID.
+    When owner_user_id is given (non-admin users), only that user's own tickets are returned.
+    """
     conn = get_connection()
     cur = conn.cursor()
     clean_id = query_str.replace("REQ-", "").replace("req-", "").strip()
+    owner_filter = ""
+    owner_params = ()
+    if owner_user_id is not None:
+        owner_filter = " AND r.user_id = ?"
+        owner_params = (int(owner_user_id),)
 
     base_query = """
         SELECT 
@@ -738,13 +746,87 @@ def get_requests_by_query(query_str):
 
     try:
         if clean_id.isdigit():
-            cur.execute(base_query + " WHERE r.request_id = ?", (int(clean_id),))
+            cur.execute(base_query + " WHERE r.request_id = ?" + owner_filter, (int(clean_id),) + owner_params)
             rows = cur.fetchall()
             if rows:
                 return rows_to_dicts(cur, rows)
 
-        cur.execute(base_query + " WHERE u.school_id_no = ? ORDER BY r.request_id DESC", (query_str.strip(),))
+        cur.execute(
+            base_query + " WHERE u.school_id_no = ?" + owner_filter + " ORDER BY r.request_id DESC",
+            (query_str.strip(),) + owner_params
+        )
         return rows_to_dicts(cur, cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+def get_requests_for_user(user_id):
+    """Returns every ticket filed by one user, newest first (powers 'My Tickets')."""
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            SELECT
+                r.request_id,
+                CONVERT(VARCHAR(16), r.request_date, 120) AS request_date,
+                r.description_label,
+                r.description,
+                r.priority,
+                r.occurrence,
+                r.image_url,
+                s.status_id,
+                s.status_name,
+                c.category_id,
+                c.category_name,
+                l.location_id,
+                l.room,
+                l.building,
+                f.floor_id,
+                f.floor_name,
+                u.user_id,
+                u.first_name,
+                u.last_name,
+                u.school_id_no,
+                u.email,
+                u.contact_no,
+                u.department_id,
+                u.employment_type,
+                d.department_name,
+                a.assignment_id,
+                a.staff_id,
+                CONCAT(staff.first_name, ' ', staff.last_name) AS staff_name,
+                CONVERT(VARCHAR(16), a.date_assigned, 120) AS date_assigned,
+                CONVERT(VARCHAR(16), a.date_started, 120) AS date_started,
+                CONVERT(VARCHAR(16), a.date_completed, 120) AS date_completed,
+                a.remarks
+            FROM REQUEST r
+            JOIN CATEGORIES c ON r.category_id = c.category_id
+            JOIN LOCATION l ON r.location_id = l.location_id
+            JOIN FLOOR f ON l.floor_id = f.floor_id
+            JOIN STATUS s ON r.status_id = s.status_id
+            LEFT JOIN USERS u ON r.user_id = u.user_id
+            LEFT JOIN DEPARTMENT d ON u.department_id = d.department_id
+            LEFT JOIN ASSIGNMENT a ON r.request_id = a.request_id
+            LEFT JOIN USERS staff ON a.staff_id = staff.user_id
+            WHERE r.user_id = ?
+            ORDER BY r.request_id DESC
+            """,
+            (int(user_id),)
+        )
+        return rows_to_dicts(cur, cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+def get_request_owner(request_id):
+    """Returns the user_id that filed a ticket, or None if the ticket does not exist / has no owner."""
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT user_id FROM REQUEST WHERE request_id = ?", (int(request_id),))
+        row = cur.fetchone()
+        return row[0] if row else None
     finally:
         cur.close()
         conn.close()
@@ -801,6 +883,7 @@ def update_pending_request(request_id, reporter_info, request_info):
                 UPDATE USERS
                 SET first_name = ?, last_name = ?, email = ?, contact_no = ?, department_id = ?, employment_type = ?
                 WHERE user_id = ?
+                  AND role_id = (SELECT role_id FROM ROLE WHERE role_name = 'Faculty')
                 """,
                 (
                     reporter_info.get("first_name", "").strip(),
@@ -838,11 +921,15 @@ def create_request(reporter_info, request_info):
         department_id = int(reporter_info.get("department_id", 1))
         employment_type = reporter_info.get("employment_type") or None
 
-        user_id = reporter_info.get("user_id")
-        if user_id:
-            user_id = int(user_id)
+        # A logged-in Faculty files tickets under their own account; their profile is
+        # managed in Account Management, so the ticket form never overwrites it.
+        owner_user_id = reporter_info.get("owner_user_id")
+        if owner_user_id:
+            user_id = int(owner_user_id)
+        else:
+            user_id = None
 
-        # Reuse an existing reporter by school ID or email (email is UNIQUE in USERS)
+        # Admin filing on behalf of someone: reuse an existing reporter by school ID or email (email is UNIQUE in USERS)
         if not user_id and school_id_no:
             cur.execute("SELECT user_id FROM USERS WHERE school_id_no = ?", (school_id_no,))
             user_row = cur.fetchone()
@@ -855,7 +942,10 @@ def create_request(reporter_info, request_info):
             if user_row:
                 user_id = user_row[0]
 
-        if user_id:
+        if owner_user_id:
+            pass  # own account: leave the profile untouched
+        elif user_id:
+            # Only refresh details of Faculty reporters, never Admin or Staff accounts.
             cur.execute(
                 """
                 UPDATE USERS
@@ -863,6 +953,7 @@ def create_request(reporter_info, request_info):
                     school_id_no = CASE WHEN ? <> '' THEN ? ELSE school_id_no END,
                     email = CASE WHEN ? <> '' THEN ? ELSE email END
                 WHERE user_id = ?
+                  AND role_id = (SELECT role_id FROM ROLE WHERE role_name = 'Faculty')
                   AND NOT EXISTS (
                       SELECT 1 FROM USERS
                       WHERE user_id <> ?
