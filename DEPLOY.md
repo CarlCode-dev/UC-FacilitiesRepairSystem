@@ -20,7 +20,7 @@ Comment out `DATABASE_URL` in `.env` to switch back to SQL Server.
 1. Push the `deploy-supabase` branch to GitHub.
 2. vercel.com → Add New Project → import the repo, choose the `deploy-supabase` branch.
 3. Settings → Environment Variables: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`,
-   `SUPABASE_BUCKET=issue-images`, `FIXFLOW_SECRET` (long random string).
+   `SUPABASE_BUCKET=issue-images`, `FIXFLOW_SECRET` (long random string), and `DEMO_MODE=1` (public demo: no deleting, no password changes, demo banner).
 4. Deploy. The first visit creates the demo data automatically.
 
 ## After deploying

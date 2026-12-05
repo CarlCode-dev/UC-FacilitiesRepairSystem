@@ -582,14 +582,43 @@
 
         const reader = new FileReader();
         reader.onload = function(evt) {
-            selectedImageData = evt.target.result;
-            removeExistingImage = false;
-            document.getElementById('photo-preview-img').src = selectedImageData;
-            document.getElementById('photo-file-name').innerText = file.name;
-            document.getElementById('photo-preview-box').classList.remove('hidden');
-            showToast('Issue photo attached!', 'success');
+            shrinkImage(evt.target.result).then(dataUrl => {
+                // ~2 MB of image data once decoded (base64 is 4/3 the size)
+                if (dataUrl.length > 2.7 * 1024 * 1024) {
+                    showToast('That photo is too large. Please choose an image under 2 MB.', 'error');
+                    document.getElementById('issue-photo-input').value = '';
+                    return;
+                }
+                selectedImageData = dataUrl;
+                removeExistingImage = false;
+                document.getElementById('photo-preview-img').src = selectedImageData;
+                document.getElementById('photo-file-name').innerText = file.name;
+                document.getElementById('photo-preview-box').classList.remove('hidden');
+                showToast('Issue photo attached!', 'success');
+            });
         };
         reader.readAsDataURL(file);
+    }
+
+    // Phone photos are often 3-8 MB; scale to at most 1600px and re-encode as JPEG.
+    function shrinkImage(dataUrl, maxSide = 1600, quality = 0.82) {
+        return new Promise(resolve => {
+            const img = new Image();
+            img.onload = () => {
+                const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const out = canvas.toDataURL('image/jpeg', quality);
+                resolve(out.length < dataUrl.length ? out : dataUrl);
+            };
+            img.onerror = () => resolve(dataUrl);
+            img.src = dataUrl;
+        });
     }
 
     function removeSelectedPhoto() {
