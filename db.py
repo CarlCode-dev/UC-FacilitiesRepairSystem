@@ -831,6 +831,40 @@ def get_request_owner(request_id):
         cur.close()
         conn.close()
 
+def _update_faculty_profile(cur, user_id, reporter_info):
+    """
+    Saves the reporter details typed on the ticket form to a Faculty user's own profile.
+    Admin and Staff accounts are never changed. A School ID or email that is blank or
+    already belongs to another account is left as it was.
+    """
+    school_id_no = (reporter_info.get("school_id_no") or "").strip()
+    email = (reporter_info.get("email") or "").strip()
+    cur.execute(
+        """
+        UPDATE USERS
+        SET first_name = ?, last_name = ?, contact_no = ?, department_id = ?, employment_type = ?,
+            school_id_no = CASE WHEN ? <> '' AND NOT EXISTS (
+                               SELECT 1 FROM USERS o WHERE o.user_id <> ? AND o.school_id_no = ?)
+                           THEN ? ELSE school_id_no END,
+            email = CASE WHEN ? <> '' AND NOT EXISTS (
+                        SELECT 1 FROM USERS o WHERE o.user_id <> ? AND LOWER(o.email) = LOWER(?))
+                    THEN ? ELSE email END
+        WHERE user_id = ?
+          AND role_id = (SELECT role_id FROM ROLE WHERE role_name = 'Faculty')
+        """,
+        (
+            (reporter_info.get("first_name") or "").strip(),
+            (reporter_info.get("last_name") or "").strip(),
+            (reporter_info.get("contact_no") or "").strip(),
+            int(reporter_info.get("department_id") or 1),
+            reporter_info.get("employment_type") or None,
+            school_id_no, int(user_id), school_id_no, school_id_no,
+            email, int(user_id), email, email,
+            int(user_id),
+        )
+    )
+
+
 def update_pending_request(request_id, reporter_info, request_info):
     """
     Updates a requester's ticket only while STATUS is Pending.
@@ -878,23 +912,7 @@ def update_pending_request(request_id, reporter_info, request_info):
             return None, "This ticket can no longer be edited. Editing is only allowed while status is Pending."
 
         if user_id and reporter_info:
-            cur.execute(
-                """
-                UPDATE USERS
-                SET first_name = ?, last_name = ?, email = ?, contact_no = ?, department_id = ?, employment_type = ?
-                WHERE user_id = ?
-                  AND role_id = (SELECT role_id FROM ROLE WHERE role_name = 'Faculty')
-                """,
-                (
-                    reporter_info.get("first_name", "").strip(),
-                    reporter_info.get("last_name", "").strip(),
-                    reporter_info.get("email", "").strip(),
-                    reporter_info.get("contact_no", "").strip(),
-                    int(reporter_info.get("department_id", 1)),
-                    reporter_info.get("employment_type") or None,
-                    int(user_id),
-                )
-            )
+            _update_faculty_profile(cur, user_id, reporter_info)
 
         conn.commit()
         return get_request_by_id(str(request_id)), None
@@ -921,8 +939,8 @@ def create_request(reporter_info, request_info):
         department_id = int(reporter_info.get("department_id", 1))
         employment_type = reporter_info.get("employment_type") or None
 
-        # A logged-in Faculty files tickets under their own account; their profile is
-        # managed in Account Management, so the ticket form never overwrites it.
+        # A logged-in Faculty files tickets under their own account, and the details they
+        # type update only their own profile (never someone else's).
         owner_user_id = reporter_info.get("owner_user_id")
         if owner_user_id:
             user_id = int(owner_user_id)
@@ -942,33 +960,9 @@ def create_request(reporter_info, request_info):
             if user_row:
                 user_id = user_row[0]
 
-        if owner_user_id:
-            pass  # own account: leave the profile untouched
-        elif user_id:
-            # Only refresh details of Faculty reporters, never Admin or Staff accounts.
-            cur.execute(
-                """
-                UPDATE USERS
-                SET first_name = ?, last_name = ?, contact_no = ?, department_id = ?, employment_type = ?,
-                    school_id_no = CASE WHEN ? <> '' THEN ? ELSE school_id_no END,
-                    email = CASE WHEN ? <> '' THEN ? ELSE email END
-                WHERE user_id = ?
-                  AND role_id = (SELECT role_id FROM ROLE WHERE role_name = 'Faculty')
-                  AND NOT EXISTS (
-                      SELECT 1 FROM USERS
-                      WHERE user_id <> ?
-                        AND ? <> ''
-                        AND LOWER(email) = LOWER(?)
-                  )
-                """,
-                (
-                    first_name, last_name, contact_no, department_id, employment_type,
-                    school_id_no, school_id_no,
-                    email, email,
-                    user_id,
-                    user_id, email, email,
-                )
-            )
+        if user_id:
+            # Only Faculty profiles are refreshed, never Admin or Staff accounts.
+            _update_faculty_profile(cur, user_id, reporter_info)
         else:
             cur.execute(
                 """
