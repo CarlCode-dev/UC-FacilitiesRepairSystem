@@ -1,13 +1,36 @@
 """
-Database Service Layer for FixFlowDB (SSMS 22 / SQL Server)
+Database Service Layer for FixFlowDB
 Project: Repair Request and Tracking System for UC Main Facilities
+
+Two backends, picked by the DATABASE_URL environment variable:
+  - not set (default)        -> local SQL Server Express via pyodbc (SSMS 22)
+  - postgres://... URL       -> PostgreSQL (Supabase) via psycopg, used on Vercel
+
+Queries are written once in SQL Server syntax; in PostgreSQL mode they are
+translated on the fly by to_postgres_sql().
 """
 
 import hashlib
+import os
+import re
 import secrets
 
-import pyodbc
 from datetime import datetime
+
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+IS_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+
+# Local time zone used for GETDATE() when running on PostgreSQL (Supabase runs in UTC).
+APP_TIMEZONE = os.environ.get("APP_TIMEZONE", "Asia/Manila").strip()
+if not re.fullmatch(r"[A-Za-z0-9_/+\-]+", APP_TIMEZONE):
+    APP_TIMEZONE = "Asia/Manila"
+
+if IS_POSTGRES:
+    import psycopg
+    IntegrityError = psycopg.IntegrityError
+else:
+    import pyodbc
+    IntegrityError = pyodbc.IntegrityError
 
 # Connection string for Microsoft SQL Server Express
 DB_CONFIG = {
@@ -18,8 +41,73 @@ DB_CONFIG = {
     "trust_server_certificate": "yes"
 }
 
+# ------------------------------------------------------------------------------
+# PostgreSQL compatibility layer
+# ------------------------------------------------------------------------------
+
+_OUTPUT_INSERTED_RE = re.compile(r"\s*OUTPUT\s+INSERTED\.(\w+)", re.IGNORECASE)
+_CONVERT_DATETIME_RE = re.compile(r"CONVERT\(\s*VARCHAR\(16\)\s*,\s*([\w.]+)\s*,\s*120\s*\)", re.IGNORECASE)
+_GETDATE_RE = re.compile(r"\bGETDATE\(\)", re.IGNORECASE)
+_ISNULL_RE = re.compile(r"\bISNULL\(", re.IGNORECASE)
+
+def to_postgres_sql(sql, has_params=True):
+    """Translate the SQL Server dialect used in this file into PostgreSQL."""
+    returning = None
+    match = _OUTPUT_INSERTED_RE.search(sql)
+    if match:
+        returning = match.group(1)
+        sql = sql[:match.start()] + sql[match.end():]
+
+    sql = _CONVERT_DATETIME_RE.sub(r"TO_CHAR(\1, 'YYYY-MM-DD HH24:MI')", sql)
+    sql = _GETDATE_RE.sub(f"(NOW() AT TIME ZONE '{APP_TIMEZONE}')", sql)
+    sql = _ISNULL_RE.sub("COALESCE(", sql)
+    if has_params:
+        sql = sql.replace("%", "%%").replace("?", "%s")
+
+    if returning:
+        sql = sql.rstrip().rstrip(";") + f" RETURNING {returning}"
+    return sql
+
+class _PgCursor:
+    """Wraps a psycopg cursor so pyodbc-style code (? params, T-SQL) runs unchanged."""
+
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def execute(self, sql, params=None):
+        params = tuple(params) if params else None
+        self._cursor.execute(to_postgres_sql(sql, params is not None), params)
+        return self
+
+    def executemany(self, sql, seq_of_params):
+        self._cursor.executemany(to_postgres_sql(sql), [tuple(p) for p in seq_of_params])
+        return self
+
+    @property
+    def description(self):
+        if self._cursor.description is None:
+            return None
+        return [(col.name,) for col in self._cursor.description]
+
+    def __getattr__(self, name):
+        return getattr(self._cursor, name)
+
+class _PgConnection:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def cursor(self):
+        return _PgCursor(self._conn.cursor())
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
 def get_connection():
-    """Establish and return an active pyodbc connection to FixFlowDB."""
+    """Establish and return an active connection to FixFlowDB (SQL Server or PostgreSQL)."""
+    if IS_POSTGRES:
+        # prepare_threshold=None keeps it compatible with Supabase's transaction pooler.
+        return _PgConnection(psycopg.connect(DATABASE_URL, prepare_threshold=None, connect_timeout=10))
+
     conn_str = (
         f"DRIVER={DB_CONFIG['driver']};"
         f"SERVER={DB_CONFIG['server']};"
@@ -70,18 +158,21 @@ def floor_sort_key(name):
 
 def apply_schema_updates(cur):
     """Bring an existing FixFlowDB in line with the current schema and location rules."""
-    cur.execute("SELECT COL_LENGTH('USERS', 'employment_type')")
-    if cur.fetchone()[0] is None:
-        cur.execute("ALTER TABLE USERS ADD employment_type VARCHAR(20) NULL")
+    # Column migrations for older SQL Server databases.
+    # The PostgreSQL schema (database/schema_postgres.sql) already has these columns.
+    if not IS_POSTGRES:
+        cur.execute("SELECT COL_LENGTH('USERS', 'employment_type')")
+        if cur.fetchone()[0] is None:
+            cur.execute("ALTER TABLE USERS ADD employment_type VARCHAR(20) NULL")
 
-    cur.execute("""
-        SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_NAME = 'REQUEST' AND COLUMN_NAME = 'priority'
-    """)
-    priority_col = cur.fetchone()
-    if priority_col and priority_col[0] == "YES":
-        cur.execute("UPDATE REQUEST SET priority = 'Medium' WHERE priority IS NULL OR LTRIM(RTRIM(priority)) = ''")
-        cur.execute("ALTER TABLE REQUEST ALTER COLUMN priority VARCHAR(10) NOT NULL")
+        cur.execute("""
+            SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_NAME = 'REQUEST' AND COLUMN_NAME = 'priority'
+        """)
+        priority_col = cur.fetchone()
+        if priority_col and priority_col[0] == "YES":
+            cur.execute("UPDATE REQUEST SET priority = 'Medium' WHERE priority IS NULL OR LTRIM(RTRIM(priority)) = ''")
+            cur.execute("ALTER TABLE REQUEST ALTER COLUMN priority VARCHAR(10) NOT NULL")
 
     cur.execute("SELECT role_id FROM ROLE WHERE role_name = 'Faculty'")
     faculty = cur.fetchone()
@@ -818,7 +909,7 @@ def create_request(reporter_info, request_info):
         new_request_id = cur.fetchone()[0]
         conn.commit()
         return new_request_id
-    except pyodbc.IntegrityError as e:
+    except IntegrityError as e:
         conn.rollback()
         err = str(e)
         if "UQ__USERS" in err or "duplicate key" in err.lower():
@@ -886,7 +977,7 @@ def update_job_status(assignment_id, request_id, action, remarks=None):
                     """
                     UPDATE ASSIGNMENT 
                     SET date_completed = GETDATE(), 
-                        remarks = CONCAT(ISNULL(remarks, ''), ' | Resolution: ', ?)
+                        remarks = CONCAT(ISNULL(remarks, ''), ' | Resolution: ', CAST(? AS VARCHAR(255)))
                     WHERE assignment_id = ?
                     """,
                     (remarks, assignment_id)

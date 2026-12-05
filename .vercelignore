@@ -1,0 +1,9 @@
+.vs/
+database/.vs/
+__pycache__/
+*.pyc
+.env
+graphify-out/
+static/uploads/
+DBYSYS-PROJECT.slnx
+run.bat

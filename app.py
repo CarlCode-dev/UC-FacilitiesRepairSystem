@@ -7,11 +7,15 @@ Theme: University of Cebu Royal Blue & Clean White
 from functools import wraps
 from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect, url_for, Response
 import os
+import env_loader  # noqa: F401  (loads .env before db reads DATABASE_URL)
 import db
 import report_service
+import storage
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("FIXFLOW_SECRET", "uc-main-fixflow-dev-key")
+if os.environ.get("VERCEL") and app.secret_key == "uc-main-fixflow-dev-key":
+    print("[WARN] FIXFLOW_SECRET is not set on Vercel; set it so login sessions are secure.")
 
 @app.context_processor
 def inject_current_user():
@@ -328,7 +332,7 @@ def api_submit_request():
         return jsonify({"success": False, "message": f"Database error: {str(e)}"}), 500
 
 def save_issue_image(image_data, location_id):
-    """Saves a base64 data-URL image to static/uploads and returns its public path."""
+    """Saves a base64 data-URL image (static/uploads locally, Supabase Storage online) and returns its URL."""
     if not image_data or not str(image_data).startswith("data:image/"):
         return None
 
@@ -336,18 +340,13 @@ def save_issue_image(image_data, location_id):
     import time
     try:
         header, encoded = image_data.split(",", 1)
-        ext = "jpg"
+        ext, content_type = "jpg", "image/jpeg"
         if "png" in header:
-            ext = "png"
+            ext, content_type = "png", "image/png"
         elif "webp" in header:
-            ext = "webp"
+            ext, content_type = "webp", "image/webp"
         filename = f"issue_{int(time.time())}_{location_id or 1}.{ext}"
-        upload_dir = os.path.join(os.path.dirname(__file__), "static", "uploads")
-        os.makedirs(upload_dir, exist_ok=True)
-        filepath = os.path.join(upload_dir, filename)
-        with open(filepath, "wb") as f:
-            f.write(base64.b64decode(encoded))
-        return f"/static/uploads/{filename}"
+        return storage.save_bytes(filename, base64.b64decode(encoded), content_type)
     except Exception as img_err:
         print("[WARN] Image save failed:", img_err)
         return None
