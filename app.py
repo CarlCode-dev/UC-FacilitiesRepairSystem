@@ -35,6 +35,12 @@ def request_too_large(_err):
         return jsonify({"success": False, "message": message}), 413
     return message, 413
 
+def _protect_demo_login(reporter_info):
+    """In the public demo, the ticket form must not change a demo account's login email."""
+    user = session.get("user") or {}
+    if DEMO_MODE and str(user.get("email", "")).lower() in DEMO_ACCOUNT_EMAILS:
+        reporter_info["email"] = ""
+
 def blocked_in_demo(view):
     """Refuses the action when the app runs as the public demo."""
     @wraps(view)
@@ -328,6 +334,7 @@ def api_submit_request():
         # Faculty always file under their own account; Admins may file on behalf of someone.
         "owner_user_id": None if logged_in.get("role_name") == "Admin" else logged_in.get("user_id")
     }
+    _protect_demo_login(reporter_info)
 
     location_id = resolve_location_id(data)
     image_url = save_issue_image(data.get("image_data"), location_id)
@@ -478,9 +485,8 @@ def api_update_request():
         return jsonify({"success": False, "message": "Problem label and detailed description are required."}), 400
 
     try:
-        # Faculty editing their own ticket only change the ticket, not their account profile.
-        profile_changes = reporter_info if owner_scope is None else None
-        updated, error = db.update_pending_request(request_id, profile_changes, request_info)
+        _protect_demo_login(reporter_info)
+        updated, error = db.update_pending_request(request_id, reporter_info, request_info)
         if error:
             status_code = 404 if error == "Ticket not found." else 403
             return jsonify({"success": False, "message": error}), status_code
