@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Repair Request and Tracking System | UC Main Facilities{% endblock %}</title>
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tailwind CSS (Local Offline Bundle) -->
+    <script src="{{ url_for('static', filename='vendor/tailwindcss.js') }}"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -31,12 +31,10 @@
             }
         }
     </script>
-    <!-- Font Awesome Icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons (Local Offline Bundle) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
+    <!-- Plus Jakarta Sans Font (Local Offline Bundle) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/plus-jakarta-sans.css') }}">
     <style>
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
@@ -112,6 +110,11 @@
                        class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 {% if active_page == 'account_management' %}bg-ucblue-50 text-ucblue-900 border border-blue-200 font-bold{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}" title="Account Management">
                         <i class="fa-solid fa-users-gear text-ucblue-700"></i>
                         <span class="hidden md:inline">Account Management</span>
+                    </a>
+                    <a href="{{ url_for('reports_dashboard') }}" 
+                       class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 {% if active_page == 'reports' %}bg-ucblue-50 text-ucblue-900 border border-blue-200 font-bold{% else %}text-slate-600 hover:text-ucblue-900 hover:bg-slate-100{% endif %}" title="Reports">
+                        <i class="fa-solid fa-chart-column text-ucblue-700"></i>
+                        <span class="hidden md:inline">Reports</span>
                     </a>
                     {% endif %}
                 </div>

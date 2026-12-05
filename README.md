@@ -20,7 +20,7 @@ The system maps directly to the exact database schema:
 
 ---
 
-## 🎨 Core Interfaces & 4 Primary Admin Panels
+## 🎨 Core Interfaces & 5 Primary Admin Panels
 
 1. **User Authentication & Access Control**
    * **Login (`/login`)**: Role-based authentication (Faculty, Staff, Admin) with password verification against `USERS.password_hash`.
@@ -55,6 +55,12 @@ The system maps directly to the exact database schema:
    * PBKDF2-HMAC-SHA256 salted password hashing.
    * Edit profile details, reset user passwords, and manage access privileges.
 
+7. **Panel 5: Reports & Analytics (`/admin/reports`)**
+   * **Detailed Report**: Searchable and filterable log of campus repair tickets with location, requester, technician, and resolution duration.
+   * **Summary Report**: Aggregated breakdowns by Day, Category, Building, Department, Status, Priority, and Technician Workload.
+   * **Dashboard (Statistical)**: Executive KPI cards and interactive Chart.js analytics (12-month submission/completion trends, category distribution, status breakdown, and technician performance).
+   * **Exports**: Downloadable **PDF** and **CSV** exports across Detailed, Summary, and Dashboard views with date-range filtering.
+
 ---
 
 ## 🚀 How to Run the System
@@ -77,3 +83,4 @@ The system maps directly to the exact database schema:
    * **Staff Work Orders:** [http://127.0.0.1:5000/staff-dashboard](http://127.0.0.1:5000/staff-dashboard)
    * **Data Management:** [http://127.0.0.1:5000/admin/data-management](http://127.0.0.1:5000/admin/data-management)
    * **Account Management:** [http://127.0.0.1:5000/admin/account-management](http://127.0.0.1:5000/admin/account-management)
+   * **Reports & Analytics:** [http://127.0.0.1:5000/admin/reports](http://127.0.0.1:5000/admin/reports)

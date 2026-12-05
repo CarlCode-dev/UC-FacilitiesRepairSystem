@@ -5,9 +5,10 @@ Theme: University of Cebu Royal Blue & Clean White
 """
 
 from functools import wraps
-from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect, url_for
+from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect, url_for, Response
 import os
 import db
+import report_service
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("FIXFLOW_SECRET", "uc-main-fixflow-dev-key")
@@ -190,6 +191,91 @@ def account_management():
         faculty_count=faculty_count,
         staff_count=staff_count,
         admin_count=admin_count
+    )
+
+
+def _get_report_payload_from_request():
+    """Shared helper to build filtered report payload from URL query parameters."""
+    start_date = request.args.get('start_date', '').strip() or None
+    end_date = request.args.get('end_date', '').strip() or None
+    search = request.args.get('search', '').strip()
+    status = request.args.get('status', '').strip()
+    category = request.args.get('category', '').strip()
+    priority = request.args.get('priority', '').strip()
+
+    raw_requests = db.get_all_requests(start_date=start_date, end_date=end_date)
+    return report_service.build_report_payload(
+        raw_requests,
+        start_date=start_date,
+        end_date=end_date,
+        search=search,
+        status=status,
+        category=category,
+        priority=priority,
+        all_total=len(raw_requests),
+    )
+
+
+@app.route('/admin/reports')
+@login_required('Admin')
+def reports_dashboard():
+    """Facilities Reports Panel: Detailed, Summary, and Statistical Dashboard reports."""
+    payload = _get_report_payload_from_request()
+    return render_template(
+        'reports.html',
+        active_page='reports',
+        payload=payload,
+        categories=db.get_categories(),
+        presets=report_service.default_date_presets(),
+        initial_tab=request.args.get('tab', 'detailed')
+    )
+
+
+@app.route('/api/admin/reports/data', methods=['GET'])
+@login_required('Admin')
+def api_reports_data():
+    """Returns live JSON report payload for Detailed, Summary, and Dashboard views."""
+    try:
+        payload = _get_report_payload_from_request()
+        return jsonify({"success": True, "payload": payload})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+
+def _report_export_filename(report_type, ext, payload):
+    rtype = report_type if report_type in ('detailed', 'summary', 'dashboard') else 'detailed'
+    f_start = payload["filters"].get("start_date") or "all"
+    f_end = payload["filters"].get("end_date") or "present"
+    return f"fixflow_{rtype}_report_{f_start}_to_{f_end}.{ext}"
+
+
+@app.route('/admin/reports/export/csv', methods=['GET'])
+@login_required('Admin')
+def export_reports_csv():
+    """Downloads filtered Detailed, Summary, or Dashboard report as CSV."""
+    report_type = request.args.get('type', 'detailed').strip().lower()
+    payload = _get_report_payload_from_request()
+    csv_bytes = report_service.generate_report_csv(report_type, payload)
+    filename = _report_export_filename(report_type, 'csv', payload)
+    return Response(
+        csv_bytes,
+        mimetype='text/csv; charset=utf-8',
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
+
+@app.route('/admin/reports/export/pdf', methods=['GET'])
+@login_required('Admin')
+def export_reports_pdf():
+    """Downloads filtered Detailed, Summary, or Dashboard report as PDF."""
+    report_type = request.args.get('type', 'detailed').strip().lower()
+    payload = _get_report_payload_from_request()
+    pdf_bytes = report_service.generate_report_pdf(report_type, payload)
+    filename = _report_export_filename(report_type, 'pdf', payload)
+    return Response(
+        pdf_bytes,
+        mimetype='application/pdf',
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
 
 # ==============================================================================

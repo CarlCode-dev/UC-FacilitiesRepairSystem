@@ -1,0 +1,835 @@
+{% extends "base.html" %}
+
+{% block title %}Reports & Analytics | UC Main Facilities{% endblock %}
+
+{% block extra_head %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<div class="bg-white border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+                <img src="{{ url_for('static', filename='images/uc-logo.png') }}"
+                     alt="UC Logo"
+                     class="w-14 h-14 object-contain drop-shadow"
+                     onerror="this.onerror=null; this.src='/uc-logo.png';">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-ucblue-100 text-ucblue-900 uppercase tracking-wider">
+                            Analytics & Reporting Hub
+                        </span>
+                        <span class="text-xs text-slate-400">FixFlowDB Live Metrics</span>
+                    </div>
+                    <h1 class="text-2xl font-black text-slate-900 tracking-tight mt-1">Facilities Reports & Analytics</h1>
+                    <p class="text-xs text-slate-500">Generate Detailed, Summary, and Statistical Dashboard reports with instant PDF and CSV export.</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2.5">
+                <button onclick="fetchReportData()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-arrows-rotate"></i> Refresh Data
+                </button>
+            </div>
+        </div>
+
+        <!-- 5-Panel Navigation Pills -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1 mt-5 pt-3 border-t border-slate-100">
+            <a href="{{ url_for('admin_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-shield-halved text-ucblue-700"></i> Admin Dispatch
+            </a>
+            <a href="{{ url_for('staff_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-helmet-safety text-ucblue-700"></i> Staff Work Orders
+            </a>
+            <a href="{{ url_for('data_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-database text-ucblue-700"></i> Data Management
+            </a>
+            <a href="{{ url_for('account_management') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">
+                <i class="fa-solid fa-users-gear text-ucblue-700"></i> Account Management
+            </a>
+            <a href="{{ url_for('reports_dashboard') }}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap bg-ucblue-900 text-white shadow-sm">
+                <i class="fa-solid fa-chart-column text-ucgold-400"></i> Reports
+            </a>
+        </div>
+    </div>
+</div>
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-5">
+
+    <!-- Report Mode Switcher + Export Buttons -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm w-fit">
+            <button type="button" id="tab-btn-detailed" onclick="switchReportTab('detailed')"
+                    class="report-tab-btn px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2">
+                <i class="fa-solid fa-table-list"></i>
+                <span>Detailed</span>
+            </button>
+            <button type="button" id="tab-btn-summary" onclick="switchReportTab('summary')"
+                    class="report-tab-btn px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2">
+                <i class="fa-solid fa-chart-bar"></i>
+                <span>Summary</span>
+            </button>
+            <button type="button" id="tab-btn-dashboard" onclick="switchReportTab('dashboard')"
+                    class="report-tab-btn px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2">
+                <i class="fa-solid fa-chart-line"></i>
+                <span>Dashboard</span>
+            </button>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+            <span id="active-period-badge" class="hidden md:inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 bg-white border border-slate-200 px-3 py-2 rounded-xl">
+                <i class="fa-regular fa-calendar-check text-ucblue-700"></i>
+                <span id="active-period-text">{{ payload.period_label }}</span>
+            </span>
+            <button type="button" onclick="downloadReport('pdf')"
+                    class="inline-flex items-center gap-2 bg-ucblue-900 hover:bg-ucblue-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition-all">
+                <i class="fa-solid fa-file-pdf text-ucgold-400"></i>
+                <span>Download PDF</span>
+            </button>
+            <button type="button" onclick="downloadReport('csv')"
+                    class="inline-flex items-center gap-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-600 text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition-all">
+                <i class="fa-solid fa-file-csv"></i>
+                <span>Export CSV</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Date Range & Filter Card -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div class="flex flex-wrap items-end gap-3">
+                <div>
+                    <label for="filter-start-date" class="block text-[11px] font-bold text-slate-600 mb-1">Start Date</label>
+                    <input type="date" id="filter-start-date" value="{{ payload.filters.start_date }}" onchange="onDateInputChange()"
+                           class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-ucblue-600 outline-none">
+                </div>
+                <div>
+                    <label for="filter-end-date" class="block text-[11px] font-bold text-slate-600 mb-1">End Date</label>
+                    <input type="date" id="filter-end-date" value="{{ payload.filters.end_date }}" onchange="onDateInputChange()"
+                           class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-ucblue-600 outline-none">
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 pb-0.5">
+                    <button type="button" onclick="applyPreset('this_month')" id="preset-this_month"
+                            class="preset-btn text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-ucblue-50 hover:text-ucblue-900 hover:border-ucblue-200 transition-all">
+                        This Month
+                    </button>
+                    <button type="button" onclick="applyPreset('last_month')" id="preset-last_month"
+                            class="preset-btn text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-ucblue-50 hover:text-ucblue-900 hover:border-ucblue-200 transition-all">
+                        Last Month
+                    </button>
+                    <button type="button" onclick="applyPreset('last_30')" id="preset-last_30"
+                            class="preset-btn text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-ucblue-50 hover:text-ucblue-900 hover:border-ucblue-200 transition-all">
+                        Last 30 Days
+                    </button>
+                    <button type="button" onclick="applyPreset('all')" id="preset-all"
+                            class="preset-btn text-xs font-semibold px-3 py-2 rounded-xl border border-ucblue-200 bg-ucblue-50 text-ucblue-900 transition-all">
+                        All Time
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <select id="report-filter-status" onchange="fetchReportData()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none">
+                    <option value="">All Statuses</option>
+                    <option value="Pending" {% if payload.filters.status == 'Pending' %}selected{% endif %}>Pending</option>
+                    <option value="Assigned" {% if payload.filters.status == 'Assigned' %}selected{% endif %}>Assigned</option>
+                    <option value="In Progress" {% if payload.filters.status == 'In Progress' %}selected{% endif %}>In Progress</option>
+                    <option value="Completed" {% if payload.filters.status == 'Completed' %}selected{% endif %}>Completed</option>
+                    <option value="Cancelled" {% if payload.filters.status == 'Cancelled' %}selected{% endif %}>Cancelled</option>
+                </select>
+                <select id="report-filter-priority" onchange="fetchReportData()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none">
+                    <option value="">All Priorities</option>
+                    <option value="Urgent" {% if payload.filters.priority == 'Urgent' %}selected{% endif %}>Urgent</option>
+                    <option value="High" {% if payload.filters.priority == 'High' %}selected{% endif %}>High</option>
+                    <option value="Medium" {% if payload.filters.priority == 'Medium' %}selected{% endif %}>Medium</option>
+                    <option value="Low" {% if payload.filters.priority == 'Low' %}selected{% endif %}>Low</option>
+                </select>
+                <select id="report-filter-category" onchange="fetchReportData()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none">
+                    <option value="">All Categories</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat.category_name }}" {% if payload.filters.category == cat.category_name %}selected{% endif %}>{{ cat.category_name }}</option>
+                    {% endfor %}
+                </select>
+                <button type="button" onclick="resetAllFilters()" class="text-xs font-bold text-slate-500 hover:text-ucblue-900 px-2.5 py-2 rounded-xl hover:bg-slate-100 transition-all">
+                    Reset
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: DETAILED REPORT                                                 -->
+    <!-- ===================================================================== -->
+    <section id="panel-detailed" class="report-panel space-y-5">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-black text-slate-900">Detailed Repair Requests</h2>
+                    <p id="detailed-count-label" class="text-xs text-slate-500 mt-0.5">
+                        {{ payload.kpis.total_requests }} of {{ payload.all_total }} requests
+                    </p>
+                </div>
+                <div class="relative w-full sm:w-80">
+                    <i class="fa-solid fa-search absolute left-3.5 top-3 text-slate-400 text-xs"></i>
+                    <input type="text" id="report-search-input" value="{{ payload.filters.search }}" oninput="onSearchInput()"
+                           placeholder="Search ticket, room, issue, reporter, staff..."
+                           class="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-ucblue-600 outline-none">
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                            <th class="py-3 px-4">Ticket</th>
+                            <th class="py-3 px-4">Submitted</th>
+                            <th class="py-3 px-4">Location</th>
+                            <th class="py-3 px-4">Issue &amp; Reporter</th>
+                            <th class="py-3 px-4">Category</th>
+                            <th class="py-3 px-4">Priority</th>
+                            <th class="py-3 px-4">Status</th>
+                            <th class="py-3 px-4">Assigned Staff</th>
+                            <th class="py-3 px-4">Resolution</th>
+                        </tr>
+                    </thead>
+                    <tbody id="detailed-table-body" class="divide-y divide-slate-100 text-xs"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: SUMMARY REPORT                                                  -->
+    <!-- ===================================================================== -->
+    <section id="panel-summary" class="report-panel hidden space-y-5">
+        <!-- Status & Priority Quick Summary Cards -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <i class="fa-regular fa-calendar text-ucblue-700"></i>
+                        Requests by Day
+                    </h3>
+                    <span class="text-[11px] font-semibold text-slate-400">Sorted by latest</span>
+                </div>
+                <div id="summary-by-day" class="space-y-3"></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <i class="fa-solid fa-screwdriver-wrench text-ucblue-700"></i>
+                        Requests by Category
+                    </h3>
+                    <span class="text-[11px] font-semibold text-slate-400">Volume &amp; Share</span>
+                </div>
+                <div id="summary-by-category" class="space-y-3"></div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <h3 class="text-sm font-black text-slate-900 flex items-center gap-2 mb-4">
+                    <i class="fa-solid fa-building text-ucblue-700"></i>
+                    Requests by Building
+                </h3>
+                <div id="summary-by-building" class="space-y-3"></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <h3 class="text-sm font-black text-slate-900 flex items-center gap-2 mb-4">
+                    <i class="fa-solid fa-sitemap text-ucblue-700"></i>
+                    Requests by Department
+                </h3>
+                <div id="summary-by-department" class="space-y-3"></div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <h3 class="text-sm font-black text-slate-900 flex items-center gap-2 mb-4">
+                    <i class="fa-solid fa-signal text-ucblue-700"></i>
+                    Requests by Status
+                </h3>
+                <div id="summary-by-status" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <h3 class="text-sm font-black text-slate-900 flex items-center gap-2 mb-4">
+                    <i class="fa-solid fa-bolt text-ucgold-500"></i>
+                    Requests by Priority
+                </h3>
+                <div id="summary-by-priority" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <i class="fa-solid fa-helmet-safety text-ucblue-700"></i>
+                    Technician Workload Summary
+                </h3>
+                <span class="text-[11px] font-semibold text-slate-400">Assigned vs Resolved</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                            <th class="py-3 px-4">Technician</th>
+                            <th class="py-3 px-4">Total Assigned</th>
+                            <th class="py-3 px-4">In Progress</th>
+                            <th class="py-3 px-4">Completed</th>
+                            <th class="py-3 px-4 text-right">Completion Rate</th>
+                        </tr>
+                    </thead>
+                    <tbody id="summary-staff-body" class="divide-y divide-slate-100 text-xs"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: DASHBOARD (STATISTICAL REPORT)                                  -->
+    <!-- ===================================================================== -->
+    <section id="panel-dashboard" class="report-panel hidden space-y-5">
+        <!-- 4 Executive KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm text-center">
+                <div id="kpi-total" class="text-3xl font-black text-ucblue-900">{{ payload.kpis.total_requests }}</div>
+                <div class="text-xs font-bold text-slate-500 mt-1">Total Requests</div>
+                <div id="kpi-total-sub" class="text-[11px] text-slate-400 mt-0.5">{{ payload.kpis.urgent_count }} urgent tickets</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm text-center">
+                <div id="kpi-rate" class="text-3xl font-black text-emerald-600">{{ payload.kpis.completion_rate }}%</div>
+                <div class="text-xs font-bold text-slate-500 mt-1">Completion Rate</div>
+                <div id="kpi-rate-sub" class="text-[11px] text-slate-400 mt-0.5">{{ payload.kpis.completed_count }} resolved</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm text-center">
+                <div id="kpi-avgres" class="text-3xl font-black text-amber-600">{{ payload.kpis.avg_resolution_label }}</div>
+                <div class="text-xs font-bold text-slate-500 mt-1">Avg Resolution Time</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">Submit to completion</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm text-center">
+                <div id="kpi-backlog" class="text-3xl font-black text-slate-900">{{ payload.kpis.active_backlog }}</div>
+                <div class="text-xs font-bold text-slate-500 mt-1">Open Backlog</div>
+                <div id="kpi-backlog-sub" class="text-[11px] text-slate-400 mt-0.5">{{ payload.kpis.recurring_count }} recurring issues</div>
+            </div>
+        </div>
+
+        <!-- Monthly Trend Line Charts (matching reference layout) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-black text-slate-900">Monthly Requests Submitted</h3>
+                    <span class="text-[11px] font-medium text-slate-400">Last 12 months</span>
+                </div>
+                <div class="h-64">
+                    <canvas id="chart-monthly-submitted"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-black text-slate-900">Monthly Completed Repairs</h3>
+                    <span class="text-[11px] font-medium text-slate-400">Last 12 months</span>
+                </div>
+                <div class="h-64">
+                    <canvas id="chart-monthly-completed"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Category & Status Charts -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-black text-slate-900">Requests by Category</h3>
+                    <span class="text-[11px] font-medium text-slate-400">Distribution</span>
+                </div>
+                <div class="h-64">
+                    <canvas id="chart-categories"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-black text-slate-900">Ticket Status Breakdown</h3>
+                    <span class="text-[11px] font-medium text-slate-400">Current distribution</span>
+                </div>
+                <div class="h-64">
+                    <canvas id="chart-statuses"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Technician Performance Chart -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-black text-slate-900">Technician Assignment vs Completion</h3>
+                <span class="text-[11px] font-medium text-slate-400">Active staff workload</span>
+            </div>
+            <div class="h-64">
+                <canvas id="chart-staff"></canvas>
+            </div>
+        </div>
+    </section>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const PRESETS = {{ presets|tojson }};
+    let currentPayload = {{ payload|tojson }};
+    let activeTab = "{{ initial_tab if initial_tab in ['detailed', 'summary', 'dashboard'] else 'detailed' }}";
+    let searchDebounceTimer = null;
+    const charts = {};
+
+    function escapeHtml(value) {
+        if (value === null || value === undefined) return "";
+        return String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    function switchReportTab(tab) {
+        activeTab = tab;
+        document.querySelectorAll('.report-tab-btn').forEach(btn => {
+            btn.classList.remove('bg-ucblue-900', 'text-white', 'shadow-sm');
+            btn.classList.add('text-slate-600', 'hover:bg-slate-100');
+        });
+        const activeBtn = document.getElementById(`tab-btn-${tab}`);
+        if (activeBtn) {
+            activeBtn.classList.add('bg-ucblue-900', 'text-white', 'shadow-sm');
+            activeBtn.classList.remove('text-slate-600', 'hover:bg-slate-100');
+        }
+
+        document.querySelectorAll('.report-panel').forEach(p => p.classList.add('hidden'));
+        const panel = document.getElementById(`panel-${tab}`);
+        if (panel) panel.classList.remove('hidden');
+
+        if (tab === 'dashboard') {
+            renderDashboardCharts(currentPayload);
+        }
+    }
+
+    function setPresetButtonHighlight(presetName) {
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.classList.remove('bg-ucblue-50', 'text-ucblue-900', 'border-ucblue-200');
+            btn.classList.add('bg-slate-50', 'text-slate-700', 'border-slate-200');
+        });
+        const target = document.getElementById(`preset-${presetName}`);
+        if (target) {
+            target.classList.add('bg-ucblue-50', 'text-ucblue-900', 'border-ucblue-200');
+            target.classList.remove('bg-slate-50', 'text-slate-700', 'border-slate-200');
+        }
+    }
+
+    function applyPreset(preset) {
+        const startEl = document.getElementById('filter-start-date');
+        const endEl = document.getElementById('filter-end-date');
+        if (preset === 'this_month') {
+            startEl.value = PRESETS.this_month_start;
+            endEl.value = PRESETS.this_month_end;
+        } else if (preset === 'last_month') {
+            startEl.value = PRESETS.last_month_start;
+            endEl.value = PRESETS.last_month_end;
+        } else if (preset === 'last_30') {
+            startEl.value = PRESETS.last_30_start;
+            endEl.value = PRESETS.today;
+        } else {
+            startEl.value = '';
+            endEl.value = '';
+        }
+        setPresetButtonHighlight(preset);
+        fetchReportData();
+    }
+
+    function onDateInputChange() {
+        setPresetButtonHighlight('');
+        fetchReportData();
+    }
+
+    function onSearchInput() {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(fetchReportData, 220);
+    }
+
+    function resetAllFilters() {
+        document.getElementById('filter-start-date').value = '';
+        document.getElementById('filter-end-date').value = '';
+        document.getElementById('report-filter-status').value = '';
+        document.getElementById('report-filter-priority').value = '';
+        document.getElementById('report-filter-category').value = '';
+        document.getElementById('report-search-input').value = '';
+        setPresetButtonHighlight('all');
+        fetchReportData();
+    }
+
+    function buildFilterParams() {
+        const params = new URLSearchParams();
+        const start = document.getElementById('filter-start-date').value;
+        const end = document.getElementById('filter-end-date').value;
+        const status = document.getElementById('report-filter-status').value;
+        const priority = document.getElementById('report-filter-priority').value;
+        const category = document.getElementById('report-filter-category').value;
+        const search = document.getElementById('report-search-input').value.trim();
+
+        if (start) params.set('start_date', start);
+        if (end) params.set('end_date', end);
+        if (status) params.set('status', status);
+        if (priority) params.set('priority', priority);
+        if (category) params.set('category', category);
+        if (search) params.set('search', search);
+        return params;
+    }
+
+    async function fetchReportData() {
+        const params = buildFilterParams();
+        try {
+            const res = await fetch(`/api/admin/reports/data?${params.toString()}`);
+            const json = await res.json();
+            if (!json.success) {
+                showToast(json.message || 'Unable to load report data.', 'error');
+                return;
+            }
+            currentPayload = json.payload;
+            renderAllViews(currentPayload);
+        } catch (err) {
+            showToast('Failed to refresh report data.', 'error');
+        }
+    }
+
+    function downloadReport(format) {
+        const params = buildFilterParams();
+        params.set('type', activeTab);
+        const endpoint = format === 'pdf'
+            ? `/admin/reports/export/pdf?${params.toString()}`
+            : `/admin/reports/export/csv?${params.toString()}`;
+        window.location.href = endpoint;
+        showToast(`Preparing ${activeTab} ${format.toUpperCase()} export...`, 'info');
+    }
+
+    function priorityBadge(priority) {
+        if (priority === 'Urgent') {
+            return `<span class="px-2 py-0.5 rounded-full font-bold text-[10px] bg-rose-100 text-rose-800 border border-rose-300 inline-flex items-center gap-1"><i class="fa-solid fa-triangle-exclamation"></i> Urgent</span>`;
+        }
+        if (priority === 'High') {
+            return `<span class="px-2 py-0.5 rounded-full font-bold text-[10px] bg-amber-100 text-amber-800 border border-amber-300 inline-flex items-center gap-1"><i class="fa-solid fa-circle-exclamation"></i> High</span>`;
+        }
+        if (priority === 'Medium') {
+            return `<span class="px-2 py-0.5 rounded-full font-semibold text-[10px] bg-blue-100 text-blue-800 border border-blue-200 inline-flex items-center">Medium</span>`;
+        }
+        return `<span class="px-2 py-0.5 rounded-full font-medium text-[10px] bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center">Low</span>`;
+    }
+
+    function statusBadge(status) {
+        if (status === 'Pending') {
+            return `<span class="px-2.5 py-1 rounded-full font-bold text-[11px] bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center gap-1"><i class="fa-solid fa-clock text-[9px]"></i> Pending</span>`;
+        }
+        if (status === 'Assigned') {
+            return `<span class="px-2.5 py-1 rounded-full font-bold text-[11px] bg-blue-100 text-ucblue-900 border border-blue-300 inline-flex items-center gap-1"><i class="fa-solid fa-user-check text-[9px]"></i> Assigned</span>`;
+        }
+        if (status === 'In Progress') {
+            return `<span class="px-2.5 py-1 rounded-full font-bold text-[11px] bg-purple-100 text-purple-900 border border-purple-300 inline-flex items-center gap-1"><i class="fa-solid fa-spinner text-[9px]"></i> In Progress</span>`;
+        }
+        if (status === 'Completed') {
+            return `<span class="px-2.5 py-1 rounded-full font-bold text-[11px] bg-emerald-100 text-emerald-900 border border-emerald-300 inline-flex items-center gap-1"><i class="fa-solid fa-check text-[9px]"></i> Completed</span>`;
+        }
+        return `<span class="px-2.5 py-1 rounded-full font-bold text-[11px] bg-slate-100 text-slate-700">${escapeHtml(status)}</span>`;
+    }
+
+    function renderDetailedTable(payload) {
+        const tbody = document.getElementById('detailed-table-body');
+        document.getElementById('detailed-count-label').textContent =
+            `${payload.kpis.total_requests} of ${payload.all_total} requests`;
+
+        if (!payload.requests || payload.requests.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="9" class="py-12 text-center text-slate-400 font-semibold">
+                        <i class="fa-regular fa-folder-open text-2xl mb-2 block text-slate-300"></i>
+                        No repair requests match the selected date range or filters.
+                    </td>
+                </tr>`;
+            return;
+        }
+
+        tbody.innerHTML = payload.requests.map(r => `
+            <tr class="hover:bg-blue-50/40 transition-colors">
+                <td class="py-3.5 px-4 whitespace-nowrap">
+                    <span class="font-extrabold text-ucblue-900 bg-ucblue-50 border border-ucblue-200 px-2 py-0.5 rounded text-[11px]">
+                        REQ-${escapeHtml(r.request_id)}
+                    </span>
+                </td>
+                <td class="py-3.5 px-4 whitespace-nowrap text-slate-600 font-medium">
+                    ${escapeHtml(r.request_date || '-')}
+                </td>
+                <td class="py-3.5 px-4">
+                    <div class="font-bold text-slate-800">${escapeHtml(r.room)}</div>
+                    <div class="text-[11px] text-slate-500">${escapeHtml(r.building)} • ${escapeHtml(r.floor_name)}</div>
+                </td>
+                <td class="py-3.5 px-4 max-w-xs">
+                    <div class="font-bold text-slate-800 truncate" title="${escapeHtml(r.description_label)}">${escapeHtml(r.description_label)}</div>
+                    <div class="text-[11px] text-slate-500 truncate" title="${escapeHtml(r.description)}">${escapeHtml(r.description)}</div>
+                    <div class="text-[10px] text-slate-500 mt-1">
+                        By ${escapeHtml(r.reporter_name)} (${escapeHtml(r.school_id_no)}) • ${escapeHtml(r.department_name)}
+                    </div>
+                </td>
+                <td class="py-3.5 px-4">
+                    <span class="inline-flex items-center font-semibold text-slate-700 bg-slate-100 px-2 py-1 rounded-md text-[11px]">
+                        ${escapeHtml(r.category_name)}
+                    </span>
+                </td>
+                <td class="py-3.5 px-4">${priorityBadge(r.priority)}</td>
+                <td class="py-3.5 px-4">${statusBadge(r.status_name)}</td>
+                <td class="py-3.5 px-4">
+                    ${r.staff_display && r.staff_display !== 'Unassigned'
+                        ? `<div class="font-bold text-slate-800">${escapeHtml(r.staff_display)}</div>
+                           <div class="text-[10px] text-slate-400">Assigned: ${escapeHtml(r.date_assigned || '-')}</div>`
+                        : `<span class="text-slate-400 italic">Unassigned</span>`
+                    }
+                </td>
+                <td class="py-3.5 px-4 whitespace-nowrap">
+                    ${r.date_completed
+                        ? `<div class="font-bold text-emerald-700">${escapeHtml(r.resolution_label)}</div>
+                           <div class="text-[10px] text-slate-400">${escapeHtml(r.date_completed)}</div>`
+                        : `<span class="text-slate-400">—</span>`
+                    }
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function renderBarList(containerId, rows, barColorClass = 'bg-ucblue-900') {
+        const el = document.getElementById(containerId);
+        if (!rows || rows.length === 0) {
+            el.innerHTML = `<p class="text-xs text-slate-400 italic py-4 text-center">No data in selected period.</p>`;
+            return;
+        }
+        el.innerHTML = rows.map(row => `
+            <div>
+                <div class="flex items-center justify-between text-xs mb-1">
+                    <span class="font-semibold text-slate-700 truncate pr-3">${escapeHtml(row.label)}</span>
+                    <span class="font-bold text-slate-900 whitespace-nowrap">${row.count} <span class="text-[11px] font-medium text-slate-400">(${row.pct}%)</span></span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full ${barColorClass} rounded-full transition-all duration-300" style="width: ${row.bar_pct}%"></div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function renderSummaryView(payload) {
+        const s = payload.summary;
+        renderBarList('summary-by-day', s.by_day.slice(0, 12), 'bg-ucblue-900');
+        renderBarList('summary-by-category', s.by_category, 'bg-ucblue-700');
+        renderBarList('summary-by-building', s.by_building, 'bg-emerald-600');
+        renderBarList('summary-by-department', s.by_department.slice(0, 8), 'bg-amber-500');
+
+        const statusColors = {
+            'Pending': 'bg-amber-50 border-amber-200 text-amber-800',
+            'Assigned': 'bg-blue-50 border-blue-200 text-ucblue-900',
+            'In Progress': 'bg-purple-50 border-purple-200 text-purple-800',
+            'Completed': 'bg-emerald-50 border-emerald-200 text-emerald-800',
+            'Cancelled': 'bg-slate-50 border-slate-200 text-slate-600',
+        };
+        document.getElementById('summary-by-status').innerHTML = s.by_status.map(st => `
+            <div class="rounded-xl border p-3 text-center ${statusColors[st.label] || 'bg-slate-50 border-slate-200 text-slate-700'}">
+                <div class="text-xl font-black">${st.count}</div>
+                <div class="text-[11px] font-bold mt-0.5">${escapeHtml(st.label)}</div>
+                <div class="text-[10px] opacity-75">${st.pct}%</div>
+            </div>
+        `).join('');
+
+        const priorityColors = {
+            'Urgent': 'bg-rose-50 border-rose-200 text-rose-800',
+            'High': 'bg-amber-50 border-amber-200 text-amber-800',
+            'Medium': 'bg-blue-50 border-blue-200 text-ucblue-900',
+            'Low': 'bg-slate-50 border-slate-200 text-slate-700',
+        };
+        document.getElementById('summary-by-priority').innerHTML = s.by_priority.map(pr => `
+            <div class="rounded-xl border p-3 text-center ${priorityColors[pr.label] || 'bg-slate-50 border-slate-200 text-slate-700'}">
+                <div class="text-xl font-black">${pr.count}</div>
+                <div class="text-[11px] font-bold mt-0.5">${escapeHtml(pr.label)}</div>
+                <div class="text-[10px] opacity-75">${pr.pct}%</div>
+            </div>
+        `).join('');
+
+        const staffBody = document.getElementById('summary-staff-body');
+        if (!s.by_staff || s.by_staff.length === 0) {
+            staffBody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No technician assignments in this period.</td></tr>`;
+        } else {
+            staffBody.innerHTML = s.by_staff.map(st => `
+                <tr class="hover:bg-slate-50">
+                    <td class="py-3 px-4 font-bold text-slate-800">${escapeHtml(st.staff_name)}</td>
+                    <td class="py-3 px-4 font-semibold text-slate-700">${st.assigned_total}</td>
+                    <td class="py-3 px-4 font-semibold text-purple-700">${st.in_progress}</td>
+                    <td class="py-3 px-4 font-semibold text-emerald-700">${st.completed}</td>
+                    <td class="py-3 px-4 text-right font-extrabold text-ucblue-900">${st.completion_rate}%</td>
+                </tr>
+            `).join('');
+        }
+    }
+
+    function upsertChart(id, config) {
+        if (typeof Chart === 'undefined') return;
+        const canvas = document.getElementById(id);
+        if (!canvas) return;
+        if (charts[id]) {
+            charts[id].destroy();
+        }
+        charts[id] = new Chart(canvas.getContext('2d'), config);
+    }
+
+    function renderDashboardCharts(payload) {
+        const k = payload.kpis;
+        document.getElementById('kpi-total').textContent = k.total_requests;
+        document.getElementById('kpi-total-sub').textContent = `${k.urgent_count} urgent tickets`;
+        document.getElementById('kpi-rate').textContent = `${k.completion_rate}%`;
+        document.getElementById('kpi-rate-sub').textContent = `${k.completed_count} resolved`;
+        document.getElementById('kpi-avgres').textContent = k.avg_resolution_label;
+        document.getElementById('kpi-backlog').textContent = k.active_backlog;
+        document.getElementById('kpi-backlog-sub').textContent = `${k.recurring_count} recurring issues`;
+
+        const monthly = payload.dashboard.monthly_series || [];
+        const labels = monthly.map(m => m.label);
+
+        upsertChart('chart-monthly-submitted', {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Submitted Requests',
+                    data: monthly.map(m => m.submitted),
+                    borderColor: '#003882',
+                    backgroundColor: 'rgba(0, 56, 130, 0.12)',
+                    borderWidth: 2.5,
+                    tension: 0.25,
+                    fill: true,
+                    pointRadius: 4,
+                    pointBackgroundColor: '#ffffff',
+                    pointBorderColor: '#003882',
+                    pointBorderWidth: 2,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+            }
+        });
+
+        upsertChart('chart-monthly-completed', {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Completed Repairs',
+                    data: monthly.map(m => m.completed),
+                    borderColor: '#059669',
+                    backgroundColor: 'rgba(5, 150, 105, 0.12)',
+                    borderWidth: 2.5,
+                    tension: 0.25,
+                    fill: true,
+                    pointRadius: 4,
+                    pointBackgroundColor: '#ffffff',
+                    pointBorderColor: '#059669',
+                    pointBorderWidth: 2,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+            }
+        });
+
+        const cats = payload.summary.by_category || [];
+        upsertChart('chart-categories', {
+            type: 'bar',
+            data: {
+                labels: cats.map(c => c.label),
+                datasets: [{
+                    label: 'Requests',
+                    data: cats.map(c => c.count),
+                    backgroundColor: '#1e40af',
+                    borderRadius: 6,
+                }]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }
+            }
+        });
+
+        const statuses = payload.summary.by_status || [];
+        upsertChart('chart-statuses', {
+            type: 'doughnut',
+            data: {
+                labels: statuses.map(s => s.label),
+                datasets: [{
+                    data: statuses.map(s => s.count),
+                    backgroundColor: ['#f59e0b', '#2563eb', '#9333ea', '#059669', '#94a3b8'],
+                    borderWidth: 2,
+                    borderColor: '#ffffff',
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'right' } }
+            }
+        });
+
+        const staff = payload.summary.by_staff || [];
+        upsertChart('chart-staff', {
+            type: 'bar',
+            data: {
+                labels: staff.map(s => s.staff_name),
+                datasets: [
+                    {
+                        label: 'Assigned',
+                        data: staff.map(s => s.assigned_total),
+                        backgroundColor: '#003882',
+                        borderRadius: 6,
+                    },
+                    {
+                        label: 'Completed',
+                        data: staff.map(s => s.completed),
+                        backgroundColor: '#059669',
+                        borderRadius: 6,
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+            }
+        });
+    }
+
+    function renderAllViews(payload) {
+        document.getElementById('active-period-text').textContent = payload.period_label;
+        renderDetailedTable(payload);
+        renderSummaryView(payload);
+        if (activeTab === 'dashboard') {
+            renderDashboardCharts(payload);
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        renderAllViews(currentPayload);
+        switchReportTab(activeTab);
+    });
+</script>
+{% endblock %}

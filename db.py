@@ -469,54 +469,64 @@ def get_staff_users():
     conn.close()
     return res
 
-def get_all_requests():
-    """Fetches all repair requests with full joins to display on Admin & Public Portal."""
+def get_all_requests(start_date=None, end_date=None):
+    """Fetches repair requests with full joins, optionally filtered by request_date range."""
     conn = get_connection()
     cur = conn.cursor()
-    query = """
-        SELECT 
-            r.request_id,
-            CONVERT(VARCHAR(16), r.request_date, 120) AS request_date,
-            r.description_label,
-            r.description,
-            r.priority,
-            r.occurrence,
-            r.image_url,
-            s.status_id,
-            s.status_name,
-            c.category_id,
-            c.category_name,
-            l.location_id,
-            l.room,
-            l.building,
-            f.floor_name,
-            u.user_id,
-            ISNULL(u.first_name, 'Anonymous') AS first_name,
-            ISNULL(u.last_name, '') AS last_name,
-            ISNULL(u.school_id_no, 'N/A') AS school_id_no,
-            d.department_name,
-            a.assignment_id,
-            a.staff_id,
-            CONCAT(staff.first_name, ' ', staff.last_name) AS staff_name,
-            CONVERT(VARCHAR(16), a.date_assigned, 120) AS date_assigned,
-            CONVERT(VARCHAR(16), a.date_started, 120) AS date_started,
-            CONVERT(VARCHAR(16), a.date_completed, 120) AS date_completed,
-            a.remarks
-        FROM REQUEST r
-        JOIN CATEGORIES c ON r.category_id = c.category_id
-        JOIN LOCATION l ON r.location_id = l.location_id
-        JOIN FLOOR f ON l.floor_id = f.floor_id
-        JOIN STATUS s ON r.status_id = s.status_id
-        LEFT JOIN USERS u ON r.user_id = u.user_id
-        LEFT JOIN DEPARTMENT d ON u.department_id = d.department_id
-        LEFT JOIN ASSIGNMENT a ON r.request_id = a.request_id
-        LEFT JOIN USERS staff ON a.staff_id = staff.user_id
-        ORDER BY r.request_id DESC
-    """
-    cur.execute(query)
-    res = rows_to_dicts(cur, cur.fetchall())
-    conn.close()
-    return res
+    try:
+        query = """
+            SELECT 
+                r.request_id,
+                CONVERT(VARCHAR(16), r.request_date, 120) AS request_date,
+                r.description_label,
+                r.description,
+                r.priority,
+                r.occurrence,
+                r.image_url,
+                s.status_id,
+                s.status_name,
+                c.category_id,
+                c.category_name,
+                l.location_id,
+                l.room,
+                l.building,
+                f.floor_name,
+                u.user_id,
+                ISNULL(u.first_name, 'Anonymous') AS first_name,
+                ISNULL(u.last_name, '') AS last_name,
+                ISNULL(u.school_id_no, 'N/A') AS school_id_no,
+                ISNULL(d.department_name, 'Unassigned') AS department_name,
+                a.assignment_id,
+                a.staff_id,
+                CONCAT(staff.first_name, ' ', staff.last_name) AS staff_name,
+                CONVERT(VARCHAR(16), a.date_assigned, 120) AS date_assigned,
+                CONVERT(VARCHAR(16), a.date_started, 120) AS date_started,
+                CONVERT(VARCHAR(16), a.date_completed, 120) AS date_completed,
+                a.remarks
+            FROM REQUEST r
+            JOIN CATEGORIES c ON r.category_id = c.category_id
+            JOIN LOCATION l ON r.location_id = l.location_id
+            JOIN FLOOR f ON l.floor_id = f.floor_id
+            JOIN STATUS s ON r.status_id = s.status_id
+            LEFT JOIN USERS u ON r.user_id = u.user_id
+            LEFT JOIN DEPARTMENT d ON u.department_id = d.department_id
+            LEFT JOIN ASSIGNMENT a ON r.request_id = a.request_id
+            LEFT JOIN USERS staff ON a.staff_id = staff.user_id
+            WHERE 1=1
+        """
+        params = []
+        if start_date:
+            query += " AND CAST(r.request_date AS DATE) >= CAST(? AS DATE)"
+            params.append(start_date)
+        if end_date:
+            query += " AND CAST(r.request_date AS DATE) <= CAST(? AS DATE)"
+            params.append(end_date)
+        query += " ORDER BY r.request_id DESC"
+        cur.execute(query, params)
+        return rows_to_dicts(cur, cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
 
 def get_request_by_id(query_str):
     """Finds a single request by Request ID or School ID number."""

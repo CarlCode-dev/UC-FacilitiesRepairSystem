@@ -1,10 +1,12 @@
-# School Project Rules — DBYSYS-PROJECT
+# Project Rules — DBYSYS-PROJECT
 
-## Brain-Vault Exclusion
+## Brain-Vault (ICM + Obsidian + Graphify)
 
-This is a **school project**. The ICM Brain Protocol is **disabled** for this workspace.
+The ICM Brain Protocol is **enabled** for this workspace. Follow the global rule in
+`~\.gemini\config\rules\icm_brain.md` as normal:
 
-- DO NOT read from or write to `C:\Users\Jurelyn\OneDrive\Desktop\Brain-Vault`.
-- DO NOT create log notes in `03_Logs/`.
-- DO NOT update `_INDEX.md`, `_Projects_Map.md`, `_Concepts_Map.md`, or `_Logs_Map.md`.
-- All session memory, decisions, and notes stay **local to this project only**.
+- Use the Brain-Vault at `C:\Users\Jurelyn\OneDrive\Desktop\Brain-Vault` via the 3-tier funnel
+  (`_INDEX.md` → category map → single note). Never scan the whole vault.
+- Log significant bugs fixed and decisions in `03_Logs/YYYY-MM-DD-<slug>.md` and link them in `03_Logs/_Logs_Map.md`.
+- Track this project as a note under `01_Projects/` (linked from `_Projects_Map.md`).
+- Graphify may be run on this project (e.g. `/graphify . --obsidian`) to map its code into the vault.
