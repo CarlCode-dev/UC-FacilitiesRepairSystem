@@ -13,9 +13,36 @@ import report_service
 app = Flask(__name__)
 app.secret_key = os.environ.get("FIXFLOW_SECRET", "uc-main-fixflow-dev-key")
 
+# Photos are resized in the browser before upload; this cap stops oversized requests.
+MAX_IMAGE_BYTES = 2 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
+
+# DEMO_MODE=1 is for the public portfolio site: visitors can try everything with the
+# demo logins, but cannot delete data or lock the demo accounts.
+DEMO_MODE = os.environ.get("DEMO_MODE", "").strip().lower() in ("1", "true", "yes", "on")
+DEMO_ACCOUNT_EMAILS = {"rsantos@uc.edu.ph", "amercado@uc.edu.ph"}
+DEMO_BLOCKED_MESSAGE = "Disabled in the public demo so the sample data stays intact."
+DB_LABEL = "PostgreSQL (Supabase)" if getattr(db, "IS_POSTGRES", False) else "FixFlowDB on SSMS 22"
+
 @app.context_processor
 def inject_current_user():
-    return {"current_user": session.get("user")}
+    return {"current_user": session.get("user"), "demo_mode": DEMO_MODE, "db_label": DB_LABEL}
+
+@app.errorhandler(413)
+def request_too_large(_err):
+    message = "That photo is too large. Please choose an image under 2 MB."
+    if request.path.startswith("/api/"):
+        return jsonify({"success": False, "message": message}), 413
+    return message, 413
+
+def blocked_in_demo(view):
+    """Refuses the action when the app runs as the public demo."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if DEMO_MODE:
+            return jsonify({"success": False, "message": DEMO_BLOCKED_MESSAGE}), 403
+        return view(*args, **kwargs)
+    return wrapper
 
 def login_required(*allowed_roles):
     def decorator(view):
@@ -59,7 +86,8 @@ def login():
     if request.method == 'POST':
         user = db.authenticate_user(request.form.get('email', ''), request.form.get('password', ''))
         if not user:
-            return render_template('login.html', error='Email or password is incorrect, or this account cannot log in.')
+            return render_template('login.html', error='Email or password is incorrect, or this account cannot log in.',
+                                   email=request.form.get('email', '').strip())
         session['user'] = user
         if user['role_name'] == 'Admin':
             return redirect(url_for('admin_dashboard'))
@@ -337,6 +365,8 @@ def save_issue_image(image_data, location_id):
     import time
     try:
         header, encoded = image_data.split(",", 1)
+        if len(encoded) * 3 // 4 > MAX_IMAGE_BYTES:
+            return None
         ext = "jpg"
         if "png" in header:
             ext = "png"
@@ -510,6 +540,7 @@ def api_add_floor():
 
 @app.route('/api/admin/floors/delete', methods=['POST'])
 @login_required('Admin')
+@blocked_in_demo
 def api_delete_floor():
     data = request.get_json() or {}
     try:
@@ -536,6 +567,7 @@ def api_add_location():
 
 @app.route('/api/admin/locations/delete', methods=['POST'])
 @login_required('Admin')
+@blocked_in_demo
 def api_delete_location():
     data = request.get_json() or {}
     try:
@@ -571,6 +603,10 @@ def api_admin_update_user():
     data = request.get_json() or {}
     try:
         user_id = int(data.get("user_id"))
+        if DEMO_MODE:
+            target = db.get_user_by_id(user_id) or {}
+            if str(target.get("email", "")).lower() in DEMO_ACCOUNT_EMAILS:
+                return jsonify({"success": False, "message": "The demo login accounts can't be edited in the public demo."}), 403
         ok, msg = db.admin_update_user(user_id, data)
         return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
     except Exception as e:
@@ -578,6 +614,7 @@ def api_admin_update_user():
 
 @app.route('/api/admin/users/reset-password', methods=['POST'])
 @login_required('Admin')
+@blocked_in_demo
 def api_admin_reset_password():
     data = request.get_json() or {}
     try:
@@ -590,6 +627,7 @@ def api_admin_reset_password():
 
 @app.route('/api/admin/users/delete', methods=['POST'])
 @login_required('Admin')
+@blocked_in_demo
 def api_admin_delete_user():
     data = request.get_json() or {}
     try:
