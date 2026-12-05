@@ -49,6 +49,10 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/plus-jakarta-sans.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/theme-dark.css') }}">
     <style>
+        /* Reserve the scrollbar's space so the nav (and theme toggle) never shift between pages. */
+        html {
+            scrollbar-gutter: stable;
+        }
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
@@ -141,12 +145,6 @@
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="toggleTheme()" id="theme-toggle"
-                            class="w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-ucblue-900 hover:bg-slate-100 transition-colors"
-                            title="Switch light / dark theme" aria-label="Switch light or dark theme">
-                        <i class="fa-solid fa-moon theme-icon-moon"></i>
-                        <i class="fa-solid fa-sun theme-icon-sun"></i>
-                    </button>
                     {% if current_user and current_user.role_name == 'Faculty' %}
                     <a href="{{ url_for('index') }}#submit-form" 
                        class="inline-flex items-center gap-2 bg-ucblue-900 hover:bg-ucblue-800 text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-lg shadow-sm hover:shadow transition-all">
@@ -163,6 +161,18 @@
                         Log in
                     </a>
                     {% endif %}
+                    <!-- Theme toggle: always the last item, so it sits in the same top-right spot on every page -->
+                    <button type="button" onclick="toggleTheme()" id="theme-toggle"
+                            class="w-9 h-9 flex-shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:text-ucblue-900 hover:bg-slate-100 transition-colors"
+                            title="Switch light / dark theme" aria-label="Switch light or dark theme">
+                        <svg class="theme-icon-moon w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+                        </svg>
+                        <svg class="theme-icon-sun w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="4.5"/>
+                            <path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>
+                        </svg>
+                    </button>
                 </div>
             </div>
         </div>
